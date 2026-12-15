@@ -3,8 +3,6 @@ import { PrismaClient } from '@prisma/client'
 const prisma = new PrismaClient()
 
 const DDL = [
-  `PRAGMA journal_mode = WAL;`,
-  `PRAGMA foreign_keys = ON;`,
   `CREATE TABLE IF NOT EXISTS "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "email" TEXT NOT NULL,
@@ -36,6 +34,8 @@ const DDL = [
 ]
 
 async function main() {
+  await prisma.$queryRawUnsafe(`PRAGMA journal_mode = WAL;`)
+  await prisma.$executeRawUnsafe(`PRAGMA foreign_keys = ON;`)
   for (const sql of DDL) {
     await prisma.$executeRawUnsafe(sql)
   }
