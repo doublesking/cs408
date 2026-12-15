@@ -27,15 +27,11 @@ ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 ENV DATABASE_URL=file:/app/data/408lab.db
 
-# Next.js standalone 产物 + 静态资源
+# Next.js standalone 产物 + 静态资源 + 轻量建表脚本（复用 standalone 内置 @prisma/client）
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
-
-# Prisma schema 与运行时迁移工具（用于容器启动时自动建表/升级列）
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/scripts/init-db.mjs ./scripts/init-db.mjs
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/data
