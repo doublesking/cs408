@@ -16,10 +16,10 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { QUESTIONS, QUESTION_MAP, TOTAL, YEARS, ALL_QUESTIONS, CURATED, MOCKS } from '@/data'
+import { QUESTIONS, ALL_MAP, TOTAL, YEARS, ALL_QUESTIONS, CURATED, MOCKS } from '@/data'
 import { SUBJECTS, SUBJECT_ORDER } from '@/data/types'
 import type { SubjectCode } from '@/data/types'
-import { useProgress } from '@/lib/store'
+import { useProgress, useUI } from '@/lib/store'
 import { useAuth, forcePush } from '@/lib/use-auth'
 import { cn } from '@/lib/utils'
 
@@ -101,6 +101,7 @@ export function StatsView() {
   const daily = useProgress((s) => s.daily)
   const exams = useProgress((s) => s.exams)
   const resetAll = useProgress((s) => s.resetAll)
+  const startPractice = useUI((s) => s.startPractice)
   const authed = useAuth((s) => s.user !== null)
   const ready = useAuth((s) => s.ready)
   const mounted = useMounted()
@@ -137,7 +138,7 @@ export function StatsView() {
     let a = 0
     let d = 0
     Object.entries(records).forEach(([qid, r]) => {
-      const q = QUESTION_MAP.get(qid)
+      const q = ALL_MAP.get(qid)
       if (q?.subject !== code) return
       d++
       a += r.correct + r.wrong
@@ -149,7 +150,7 @@ export function StatsView() {
   // 年份覆盖
   const yearStats = YEARS.map((y) => {
     const total = QUESTIONS.filter((q) => q.year === y).length
-    const d = Object.keys(records).filter((qid) => QUESTION_MAP.get(qid)?.year === y).length
+    const d = Object.keys(records).filter((qid) => ALL_MAP.get(qid)?.year === y).length
     return { year: y, total, done: d }
   })
 
@@ -157,7 +158,7 @@ export function StatsView() {
   const weakTopics = React.useMemo(() => {
     const byTopic: Record<string, { c: number; a: number }> = {}
     Object.entries(records).forEach(([qid, r]) => {
-      const q = QUESTION_MAP.get(qid)
+      const q = ALL_MAP.get(qid)
       if (!q) return
       const t = (byTopic[q.topic] ??= { c: 0, a: 0 })
       t.a += r.correct + r.wrong
@@ -295,6 +296,23 @@ export function StatsView() {
                   <span className="w-14 shrink-0 text-right font-mono text-xs tabular-nums">
                     {t.acc}% <span className="text-muted-foreground/60">/{t.a}</span>
                   </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 font-mono text-[11px]"
+                    onClick={() => {
+                      const pool = ALL_QUESTIONS.filter((q) => q.topic === t.topic && q.type === 'single')
+                      if (pool.length > 0) {
+                        startPractice({
+                          qids: pool.slice(0, 20).map((q) => q.id),
+                          title: `薄弱突破 · ${t.topic}`,
+                        })
+                      }
+                    }}
+                  >
+                    专练
+                  </Button>
                 </li>
               ))}
             </ul>

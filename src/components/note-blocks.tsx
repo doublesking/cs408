@@ -21,22 +21,23 @@ const CALLOUT_TEXT: Record<CalloutTone, string> = {
 }
 
 /** 经验笔记内容块渲染器：段落/子标题/列表/代码/表格/提示框/步骤/要点卡 */
-export function NoteBlocks({ blocks }: { blocks: NoteBlock[] }) {
+export function NoteBlocks({ blocks, cloze = false }: { blocks: NoteBlock[]; cloze?: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       {blocks.map((b, i) => (
-        <NoteBlockView key={i} block={b} />
+        <NoteBlockView key={i} block={b} cloze={cloze} />
       ))}
     </div>
   )
 }
 
-function NoteBlockView({ block: b }: { block: NoteBlock }) {
+function NoteBlockView({ block: b, cloze }: { block: NoteBlock; cloze: boolean }) {
   switch (b.kind) {
     case 'p':
       return (
         <RichText
           text={b.text}
+          cloze={cloze}
           className="text-[15px] leading-7 text-foreground/90"
         />
       )
@@ -57,7 +58,7 @@ function NoteBlockView({ block: b }: { block: NoteBlock }) {
               <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 font-mono text-[11px] font-bold text-primary">
                 {i + 1}
               </span>
-              <RichText text={it} className="text-[15px] leading-7 text-foreground/90" />
+              <RichText text={it} cloze={cloze} className="text-[15px] leading-7 text-foreground/90" />
             </li>
           ))}
         </ol>
@@ -66,7 +67,7 @@ function NoteBlockView({ block: b }: { block: NoteBlock }) {
           {b.items.map((it, i) => (
             <li key={i} className="flex gap-2.5">
               <span className="mt-[11px] h-1.5 w-1.5 shrink-0 rounded-sm bg-primary/70" />
-              <RichText text={it} className="text-[15px] leading-7 text-foreground/90" />
+              <RichText text={it} cloze={cloze} className="text-[15px] leading-7 text-foreground/90" />
             </li>
           ))}
         </ul>
@@ -102,7 +103,7 @@ function NoteBlockView({ block: b }: { block: NoteBlock }) {
                         j === 0 && 'font-medium text-foreground',
                       )}
                     >
-                      <RichText text={cell} />
+                      <RichText text={cell} cloze={cloze} />
                     </td>
                   ))}
                 </tr>
@@ -121,7 +122,7 @@ function NoteBlockView({ block: b }: { block: NoteBlock }) {
             <Icon className="h-4 w-4" />
             {b.title ?? meta.label}
           </p>
-          <RichText text={b.text} className="text-sm leading-6 text-foreground/85" />
+          <RichText text={b.text} cloze={cloze} className="text-sm leading-6 text-foreground/85" />
         </div>
       )
     }
@@ -134,7 +135,7 @@ function NoteBlockView({ block: b }: { block: NoteBlock }) {
               <span className="absolute -left-[27px] flex h-4 w-4 items-center justify-center rounded-full border-2 border-primary/60 bg-background font-mono text-[9px] text-primary">
                 {i + 1}
               </span>
-              <RichText text={it} className="text-[15px] leading-7 text-foreground/90" />
+              <RichText text={it} cloze={cloze} className="text-[15px] leading-7 text-foreground/90" />
             </li>
           ))}
         </ol>
@@ -149,7 +150,7 @@ function NoteBlockView({ block: b }: { block: NoteBlock }) {
               className="hover-raise rounded-lg border bg-card/80 p-3.5"
             >
               <p className="mb-1 font-mono text-xs font-bold text-primary">{it.k}</p>
-              <RichText text={it.v} className="text-sm leading-6 text-muted-foreground" />
+              <RichText text={it.v} cloze={cloze} className="text-sm leading-6 text-muted-foreground" />
             </div>
           ))}
         </div>

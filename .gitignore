@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -56,6 +57,7 @@ server.log
 # ---- 本仓库（GitHub 发布版）不需要的环境与内部文件 ----
 # 环境本地数据库（用户数据，克隆后由 prisma db push 重新生成）
 /db
+/data
 # 环境密钥
 .env
 # 内部工作产物

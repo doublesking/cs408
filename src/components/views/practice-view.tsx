@@ -17,14 +17,13 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { QuestionBody } from '@/components/question-body'
 import { SubjectBadge, YearBadge } from '@/components/badges'
-import { filterQuestions, QUESTION_MAP, getQuestion } from '@/data'
+import { filterQuestions, ALL_MAP, getQuestion } from '@/data'
 import { SUBJECTS, SUBJECT_ORDER } from '@/data/types'
 import type { SubjectCode } from '@/data/types'
-import { useUI } from '@/lib/store'
+import { useProgress, useUI, isWrongEntry } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
-const YEAR_RANGE = [2009, 2026] as const
-const COUNT_OPTIONS = [5, 10, 20, 40]
+const COUNT_OPTIONS = [10, 20, 40, 80]
 
 function Chip({
   active,
@@ -53,19 +52,21 @@ function Chip({
 }
 
 export function PracticeView() {
+  const practicePreset = useUI((s) => s.practicePreset)
   const consumePreset = useUI((s) => s.consumePracticePreset)
   const startPractice = useUI((s) => s.startPractice)
+  const records = useProgress((s) => s.records)
 
   const [session, setSession] = React.useState<{ qids: string[]; title: string } | null>(null)
-  const [presetApplied, setPresetApplied] = React.useState(false)
 
-  // 配置项
+  // 配置项（默认近 10 年统考真题 + 仅未做优先，适合五天冲刺刷分）
   const [subject, setSubject] = React.useState<SubjectCode | 'all'>('all')
-  const [bank, setBank] = React.useState<'all' | 'real' | 'curated' | 'mock'>('all')
-  const [fromYear, setFromYear] = React.useState<number>(2009)
+  const [bank, setBank] = React.useState<'all' | 'exam' | 'curated' | 'mock'>('exam')
+  const [statusFilter, setStatusFilter] = React.useState<'all' | 'unanswered' | 'wrong'>('unanswered')
+  const [fromYear, setFromYear] = React.useState<number>(2017)
   const [toYear, setToYear] = React.useState<number>(2026)
   const [onlySingle, setOnlySingle] = React.useState(true)
-  const [count, setCount] = React.useState(10)
+  const [count, setCount] = React.useState(20)
   const [shuffle, setShuffle] = React.useState(true)
 
   // 会话状态
@@ -74,9 +75,9 @@ export function PracticeView() {
   const [finished, setFinished] = React.useState(false)
   const [startedAt, setStartedAt] = React.useState(0)
 
-  // 消费预置（错题重练）
+  // 消费预置（支持跨页跳转与结算页「只练错题」同页触发）
   React.useEffect(() => {
-    if (presetApplied) return
+    if (!practicePreset) return
     const p = consumePreset()
     if (p) {
       setSession(p)
@@ -85,25 +86,32 @@ export function PracticeView() {
       setFinished(false)
       setStartedAt(Date.now())
     }
-    setPresetApplied(true)
-  }, [consumePreset, presetApplied])
+  }, [practicePreset, consumePreset])
 
   const current = session && session.qids[idx] ? getQuestion(session.qids[idx]) : undefined
   const answeredCurrent = current ? answers[current.id] !== undefined : false
 
-  const buildSession = () => {
-    const pool = filterQuestions({
+  const matchedPool = React.useMemo(() => {
+    const base = filterQuestions({
       subjects: subject === 'all' ? undefined : [subject],
       years:
-        bank === 'all' || bank === 'curated' || bank === 'mock'
-          ? undefined
-          : Array.from({ length: toYear - fromYear + 1 }, (_, i) => fromYear + i),
+        bank === 'exam'
+          ? Array.from({ length: toYear - fromYear + 1 }, (_, i) => fromYear + i)
+          : undefined,
       source: bank === 'all' ? undefined : bank,
       type: onlySingle ? 'single' : 'all',
     })
-    if (pool.length === 0) return
-    const picked = shuffle ? [...pool].sort(() => Math.random() - 0.5).slice(0, count) : pool.slice(0, count)
-    setSession({ qids: picked.map((q) => q.id), title: buildTitle() })
+    if (statusFilter === 'unanswered') return base.filter((q) => !records[q.id])
+    if (statusFilter === 'wrong') return base.filter((q) => isWrongEntry(records[q.id]))
+    return base
+  }, [subject, bank, fromYear, toYear, onlySingle, statusFilter, records])
+
+  const buildSession = () => {
+    if (matchedPool.length === 0) return
+    const picked = shuffle
+      ? [...matchedPool].sort(() => Math.random() - 0.5).slice(0, count)
+      : matchedPool.slice(0, count)
+    setSession({ qids: picked.map((q) => q.id), title: buildTitle(picked.length) })
     setIdx(0)
     setAnswers({})
     setFinished(false)
@@ -112,13 +120,19 @@ export function PracticeView() {
 
   const BANK_LABEL: Record<typeof bank, string> = {
     all: '全库',
-    real: '真题',
+    exam: '统考真题',
     curated: '精选题库',
     mock: '模拟卷',
   }
 
-  const buildTitle = () =>
-    `${BANK_LABEL[bank]} · ${subject === 'all' ? '全部科目' : SUBJECTS[subject].name} · ${bank === 'real' ? `${fromYear}-${toYear} · ` : ''}${count} 题`
+  const STATUS_LABEL: Record<typeof statusFilter, string> = {
+    all: '全部状态',
+    unanswered: '仅未做',
+    wrong: '仅错题',
+  }
+
+  const buildTitle = (actualCount: number) =>
+    `${BANK_LABEL[bank]} · ${subject === 'all' ? '全部科目' : SUBJECTS[subject].name} · ${bank === 'exam' ? `${fromYear}-${toYear} · ` : ''}${STATUS_LABEL[statusFilter]} · ${actualCount} 题`
 
   const recordAnswer = (result: 'correct' | 'wrong') => {
     if (!current) return
@@ -194,23 +208,67 @@ export function PracticeView() {
             <div>
               <p className="mb-2 font-mono text-xs text-muted-foreground">题库来源</p>
               <div className="flex flex-wrap items-center gap-2">
-                <Chip active={bank === 'all'} onClick={() => setBank('all')}>全库（真题+精选+模拟）</Chip>
-                <Chip active={bank === 'real'} onClick={() => setBank('real')}>仅真题</Chip>
-                <Chip active={bank === 'curated'} onClick={() => setBank('curated')}>精选题库</Chip>
-                <Chip active={bank === 'mock'} onClick={() => setBank('mock')}>模拟卷</Chip>
+                <Chip active={bank === 'exam'} onClick={() => setBank('exam')}>全部真题 (846)</Chip>
+                <Chip active={bank === 'all'} onClick={() => setBank('all')}>全库 (1636)</Chip>
+                <Chip active={bank === 'curated'} onClick={() => setBank('curated')}>精选题库 (320)</Chip>
+                <Chip active={bank === 'mock'} onClick={() => setBank('mock')}>模拟卷 (470)</Chip>
               </div>
             </div>
             <div>
-              <p className="mb-2 font-mono text-xs text-muted-foreground">年份区间{bank === 'real' ? '' : '（仅真题来源时生效）'}</p>
+              <p className="mb-2 font-mono text-xs text-muted-foreground">刷题状态过滤（冲刺推荐选「仅未做」）</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip active={statusFilter === 'unanswered'} onClick={() => setStatusFilter('unanswered')}>
+                  仅未做
+                </Chip>
+                <Chip active={statusFilter === 'wrong'} onClick={() => setStatusFilter('wrong')}>
+                  仅错题
+                </Chip>
+                <Chip active={statusFilter === 'all'} onClick={() => setStatusFilter('all')}>
+                  全部题目
+                </Chip>
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 font-mono text-xs text-muted-foreground">
+                年份区间{bank === 'exam' ? '' : '（仅真题来源时生效）'}
+              </p>
               <div
                 className={cn(
                   'flex flex-wrap items-center gap-2',
-                  bank !== 'real' && 'pointer-events-none opacity-40',
+                  bank !== 'exam' && 'pointer-events-none opacity-40',
                 )}
               >
                 <Select2 value={fromYear} onChange={setFromYear} min={2009} max={toYear} label="起" />
                 <span className="font-mono text-xs text-muted-foreground">—</span>
                 <Select2 value={toYear} onChange={setToYear} min={fromYear} max={2026} label="止" />
+                <span className="mx-1 text-border">|</span>
+                <Chip
+                  active={fromYear === 2017 && toYear === 2026}
+                  onClick={() => {
+                    setFromYear(2017)
+                    setToYear(2026)
+                  }}
+                >
+                  近10年
+                </Chip>
+                <Chip
+                  active={fromYear === 2022 && toYear === 2026}
+                  onClick={() => {
+                    setFromYear(2022)
+                    setToYear(2026)
+                  }}
+                >
+                  近5年
+                </Chip>
+                <Chip
+                  active={fromYear === 2009 && toYear === 2026}
+                  onClick={() => {
+                    setFromYear(2009)
+                    setToYear(2026)
+                  }}
+                >
+                  全部18年
+                </Chip>
               </div>
             </div>
             <div>
@@ -228,25 +286,26 @@ export function PracticeView() {
                 </Chip>
               </div>
             </div>
-            <Button
-              size="lg"
-              className="gap-2 self-start font-semibold"
-              onClick={buildSession}
-              disabled={
-                filterQuestions({
-                  subjects: subject === 'all' ? undefined : [subject],
-                  years:
-                    bank === 'real'
-                      ? Array.from({ length: toYear - fromYear + 1 }, (_, i) => fromYear + i)
-                      : undefined,
-                  source: bank === 'all' ? undefined : bank,
-                  type: onlySingle ? 'single' : 'all',
-                }).length === 0
-              }
-            >
-              <Play className="h-4 w-4" />
-              开始训练
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                size="lg"
+                className="gap-2 font-semibold"
+                onClick={buildSession}
+                disabled={matchedPool.length === 0}
+              >
+                <Play className="h-4 w-4" />
+                开始训练（命中 {matchedPool.length} 题）
+              </Button>
+              {matchedPool.length === 0 && statusFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('all')}
+                  className="font-mono text-xs text-primary underline-offset-4 hover:underline"
+                >
+                  当前条件下无{statusFilter === 'wrong' ? '错题' : '未做题'}，点此切回「全部题目」
+                </button>
+              )}
+            </div>
           </div>
         </Card>
       </div>
@@ -295,7 +354,7 @@ export function PracticeView() {
             </p>
             <ul className="space-y-1.5">
               {wrongQids.slice(0, 6).map((qid) => {
-                const q = QUESTION_MAP.get(qid)
+                const q = ALL_MAP.get(qid)
                 if (!q) return null
                 return (
                   <li key={qid} className="flex items-center gap-2 text-xs text-muted-foreground">

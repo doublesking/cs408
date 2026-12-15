@@ -229,7 +229,7 @@ export function QuestionBody({
       )}
 
       {/* 动画 / 图示讲解 */}
-      {q.visual && (answered || mode === 'review' || q.type === 'application') && (
+      {q.visual && (answered || mode === 'review' || (q.type === 'application' && revealed)) && (
         <VisualPlayer spec={q.visual} />
       )}
 

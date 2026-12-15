@@ -4,10 +4,13 @@ import * as React from 'react'
 import {
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Cpu,
+  Eye,
+  EyeOff,
   Globe,
   ListChecks,
   Menu,
@@ -28,9 +31,9 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { NoteBlocks } from '@/components/note-blocks'
-import { NOTE_CATEGORIES, chapterFreq } from '@/data/notes'
+import { NOTE_CATEGORIES, chapterFreq, chapterQuestions } from '@/data/notes'
 import type { NoteCategory, NoteChapter } from '@/data/notes/types'
-import { useUI } from '@/lib/store'
+import { useProgress, useUI, isWrongEntry } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -56,9 +59,26 @@ const TOTAL_MINUTES = FLAT.reduce((s, x) => s + x.ch.minutes, 0)
 
 export function NotesView() {
   const openQuestionsSearch = useUI((s) => s.openQuestionsSearch)
+  const startPractice = useUI((s) => s.startPractice)
+  const noteChapterPreset = useUI((s) => s.noteChapterPreset)
+  const consumeNoteChapterPreset = useUI((s) => s.consumeNoteChapterPreset)
+  const records = useProgress((s) => s.records)
+  const learnedChapters = useProgress((s) => s.learnedChapters)
+  const toggleChapterLearned = useProgress((s) => s.toggleChapterLearned)
+
   const [activeId, setActiveId] = React.useState<string>(FLAT[0]?.ch.id ?? '')
   const [query, setQuery] = React.useState('')
   const [menuOpen, setMenuOpen] = React.useState(false)
+  const [cloze, setCloze] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!noteChapterPreset) return
+    const target = consumeNoteChapterPreset()
+    if (target && FLAT.some((x) => x.ch.id === target)) {
+      setActiveId(target)
+      window.scrollTo({ top: 0 })
+    }
+  }, [noteChapterPreset, consumeNoteChapterPreset])
 
   const current = React.useMemo(
     () => FLAT.find((x) => x.ch.id === activeId) ?? FLAT[0],
@@ -78,6 +98,31 @@ export function NotesView() {
   }, [kw])
 
   const freq = chapterFreq(current.ch, current.cat.id)
+  const isLearned = (learnedChapters[current.ch.id] ?? 0) > 0
+
+  const startChapterDrill = () => {
+    const matched = chapterQuestions(current.ch, current.cat.id, { onlySingle: true })
+    const pool =
+      matched.length > 0
+        ? matched
+        : chapterQuestions(current.ch, current.cat.id, { includeAllSources: true, onlySingle: true })
+    if (pool.length === 0) {
+      openQuestionsSearch(current.ch.topicKeywords?.[0] ?? current.ch.title)
+      return
+    }
+    const sorted = [...pool].sort((a, b) => {
+      const ra = records[a.id]
+      const rb = records[b.id]
+      const pa = ra && isWrongEntry(ra) ? 0 : !ra && a.year >= 2017 ? 1 : !ra ? 2 : 3
+      const pb = rb && isWrongEntry(rb) ? 0 : !rb && b.year >= 2017 ? 1 : !rb ? 2 : 3
+      if (pa !== pb) return pa - pb
+      return b.year - a.year
+    })
+    startPractice({
+      qids: sorted.slice(0, 20).map((q) => q.id),
+      title: `本节直刷 · ${current.ch.title}`,
+    })
+  }
 
   const go = (id: string) => {
     setActiveId(id)
@@ -133,10 +178,16 @@ export function NotesView() {
             <SidebarNav
               categories={[{ id: 'search', title: `搜索结果（${matched.length}）`, subtitle: '', icon: 'trends', order: 0, chapters: matched.map((m) => m.ch) }]}
               activeId={activeId}
+              learnedChapters={learnedChapters}
               onGo={go}
             />
           ) : (
-            <SidebarNav categories={NOTE_CATEGORIES} activeId={activeId} onGo={go} />
+            <SidebarNav
+              categories={NOTE_CATEGORIES}
+              activeId={activeId}
+              learnedChapters={learnedChapters}
+              onGo={go}
+            />
           )}
         </aside>
 
@@ -170,10 +221,16 @@ export function NotesView() {
                     <SidebarNav
                       categories={[{ id: 'search', title: `搜索结果（${matched.length}）`, subtitle: '', icon: 'trends', order: 0, chapters: matched.map((m) => m.ch) }]}
                       activeId={activeId}
+                      learnedChapters={learnedChapters}
                       onGo={go}
                     />
                   ) : (
-                    <SidebarNav categories={NOTE_CATEGORIES} activeId={activeId} onGo={go} />
+                    <SidebarNav
+                      categories={NOTE_CATEGORIES}
+                      activeId={activeId}
+                      learnedChapters={learnedChapters}
+                      onGo={go}
+                    />
                   )}
                 </div>
               </SheetContent>
@@ -209,26 +266,60 @@ export function NotesView() {
                 <Timer className="h-3 w-3" /> 约 {current.ch.minutes} 分钟
               </span>
               {freq.count > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    openQuestionsSearch(current.ch.topicKeywords?.[0] ?? current.ch.title)
-                  }
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-600 outline-none transition-colors hover:bg-emerald-500/20 focus-visible:ring-2 focus-visible:ring-ring dark:text-emerald-400"
-                  aria-label="去题库刷该考点"
-                >
-                  <BookOpen className="h-3 w-3" />
-                  本站真题 {freq.count} 题
-                  <span className="text-muted-foreground">
-                    · {freq.years[0]}–{freq.years[freq.years.length - 1]}
-                  </span>
-                  <ArrowRight className="h-3 w-3" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={startChapterDrill}
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-500 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 outline-none transition-colors hover:bg-emerald-500/25 focus-visible:ring-2 focus-visible:ring-ring dark:text-emerald-300"
+                    aria-label="直接开刷本节真题"
+                  >
+                    <Play className="h-3 w-3" />
+                    直刷本节真题（{freq.count} 题）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openQuestionsSearch(current.ch.topicKeywords?.[0] ?? current.ch.title)
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="在题库中查看"
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    {freq.years[0]}–{freq.years[freq.years.length - 1]}
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </>
               )}
+              <button
+                type="button"
+                onClick={() => setCloze((v) => !v)}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                  cloze
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {cloze ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                {cloze ? '挖空记忆中' : '开启背诵挖空'}
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleChapterLearned(current.ch.id)}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                  isLearned
+                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                {isLearned ? '已掌握' : '标记已掌握'}
+              </button>
             </div>
           </header>
 
-          <NoteBlocks blocks={current.ch.blocks} />
+          <NoteBlocks blocks={current.ch.blocks} cloze={cloze} />
 
           {/* 上下章导航 */}
           <nav className="mt-12 grid gap-3 border-t pt-6 sm:grid-cols-2" aria-label="章节导航">
@@ -283,10 +374,12 @@ export function NotesView() {
 function SidebarNav({
   categories,
   activeId,
+  learnedChapters,
   onGo,
 }: {
   categories: NoteCategory[]
   activeId: string
+  learnedChapters: Record<string, number>
   onGo: (id: string) => void
 }) {
   return (
@@ -303,23 +396,27 @@ function SidebarNav({
               </span>
             </p>
             <ul className="flex flex-col">
-              {cat.chapters.map((ch) => (
-                <li key={ch.id}>
-                  <button
-                    type="button"
-                    onClick={() => onGo(ch.id)}
-                    aria-current={ch.id === activeId ? 'page' : undefined}
-                    className={cn(
-                      'w-full rounded-md border-l-2 px-2.5 py-1.5 text-left text-[13px] leading-snug outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                      ch.id === activeId
-                        ? 'border-primary bg-primary/10 font-semibold text-primary'
-                        : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                    )}
-                  >
-                    {ch.title}
-                  </button>
-                </li>
-              ))}
+              {cat.chapters.map((ch) => {
+                const learned = (learnedChapters[ch.id] ?? 0) > 0
+                return (
+                  <li key={ch.id}>
+                    <button
+                      type="button"
+                      onClick={() => onGo(ch.id)}
+                      aria-current={ch.id === activeId ? 'page' : undefined}
+                      className={cn(
+                        'flex w-full items-center gap-1.5 rounded-md border-l-2 px-2.5 py-1.5 text-left text-[13px] leading-snug outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                        ch.id === activeId
+                          ? 'border-primary bg-primary/10 font-semibold text-primary'
+                          : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">{ch.title}</span>
+                      {learned && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />}
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           </section>
         )

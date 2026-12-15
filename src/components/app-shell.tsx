@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Github, Menu, Terminal } from 'lucide-react'
+import { BookOpen, BookX, Flame, Github, Menu, Play, Terminal, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -15,6 +15,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { AuthMenu } from '@/components/auth-menu'
 import { useSyncBridge } from '@/lib/use-auth'
 import { HomeView } from '@/components/views/home-view'
+import { SprintView } from '@/components/views/sprint-view'
 import { QuestionsView } from '@/components/views/questions-view'
 import { PracticeView } from '@/components/views/practice-view'
 import { ExamView } from '@/components/views/exam-view'
@@ -30,6 +31,7 @@ import { cn } from '@/lib/utils'
 
 const NAV: Array<{ id: ViewId; label: string }> = [
   { id: 'home', label: '首页' },
+  { id: 'sprint', label: '五天冲刺' },
   { id: 'questions', label: '题库' },
   { id: 'practice', label: '刷题训练' },
   { id: 'exam', label: '模拟考试' },
@@ -40,8 +42,17 @@ const NAV: Array<{ id: ViewId; label: string }> = [
   { id: 'about', label: '关于' },
 ]
 
+const MOBILE_TABS: Array<{ id: ViewId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'sprint', label: '冲刺', icon: Flame },
+  { id: 'practice', label: '刷题', icon: Play },
+  { id: 'notes', label: '笔记', icon: BookOpen },
+  { id: 'wrong', label: '错题', icon: BookX },
+  { id: 'exam', label: '模考', icon: Timer },
+]
+
 const VIEW_TITLES: Record<ViewId, string> = {
   home: '首页',
+  sprint: '五天冲刺 · 学练并行',
   questions: '题库 · 真题 + 精选 + 模拟卷',
   practice: '刷题训练',
   exam: '模拟考试',
@@ -184,8 +195,9 @@ export function AppShell() {
       </header>
 
       {/* ================= 主体 ================= */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 md:py-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-8 md:py-14">
         {view === 'home' && <HomeView />}
+        {view === 'sprint' && <SprintView />}
         {view === 'questions' && <QuestionsView />}
         {view === 'practice' && <PracticeView />}
         {view === 'exam' && <ExamView />}
@@ -196,8 +208,34 @@ export function AppShell() {
         {view === 'about' && <AboutView />}
       </main>
 
+      {/* ================= 移动端底部小程序导航栏 ================= */}
+      <nav
+        aria-label="底部快捷导航"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur-md md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-5">
+          {MOBILE_TABS.map(({ id, label, icon: Icon }) => {
+            const active = view === id
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => go(id)}
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] transition-colors',
+                  active ? 'font-semibold text-primary' : 'text-muted-foreground',
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </nav>
+
       {/* ================= 页脚（粘底） ================= */}
-      <footer className="mt-auto border-t bg-card/40">
+      <footer className="mt-auto hidden border-t bg-card/40 md:block">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="font-mono text-xs text-muted-foreground">

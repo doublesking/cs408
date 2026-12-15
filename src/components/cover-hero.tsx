@@ -1,11 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { ChevronDown, ListChecks, Cpu, Terminal, Globe, Play, BookMarked, NotebookPen } from 'lucide-react'
+import { ChevronDown, Flame, ListChecks, Cpu, Terminal, Globe, Play, BookMarked, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Typewriter } from '@/components/typewriter'
 import { GithubCounters } from '@/components/github-counters'
-import { ALL_QUESTIONS, QUESTIONS, CURATED, MOCKS, YEARS } from '@/data'
+import { ALL_QUESTIONS, ALL_MAP, QUESTIONS, CURATED, MOCKS, YEARS } from '@/data'
 import { NOTE_CATEGORIES } from '@/data/notes'
 import { SUBJECTS, SUBJECT_ORDER } from '@/data/types'
 import type { SubjectCode } from '@/data/types'
@@ -105,7 +105,7 @@ export function CoverHero() {
       let answered = 0
       let correct = 0
       Object.entries(records).forEach(([qid, r]) => {
-        const q = ALL_QUESTIONS.find((x) => x.id === qid)
+        const q = ALL_MAP.get(qid)
         if (q?.subject !== code) return
         answered += r.correct + r.wrong
         correct += r.correct
@@ -172,9 +172,13 @@ export function CoverHero() {
 
       {/* ---------- CTA ---------- */}
       <div className="rise-in flex flex-wrap items-center justify-center gap-3" style={{ animationDelay: '1.15s' }}>
-        <Button size="lg" className="gap-2 px-7 text-base font-bold" onClick={() => setView('practice')}>
+        <Button size="lg" className="gap-2 px-7 text-base font-bold" onClick={() => setView('sprint')}>
+          <Flame className="h-4 w-4" />
+          五天冲刺模式
+        </Button>
+        <Button size="lg" variant="outline" className="gap-2" onClick={() => setView('practice')}>
           <Play className="h-4 w-4" />
-          进入实验室
+          刷题训练
         </Button>
         <Button size="lg" variant="outline" className="gap-2" onClick={() => setView('questions')}>
           <BookMarked className="h-4 w-4" />

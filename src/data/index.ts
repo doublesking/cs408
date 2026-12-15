@@ -184,7 +184,8 @@ export interface QuestionFilter {
   years?: number[]
   type?: 'all' | 'single' | 'application'
   difficulty?: Difficulty | 'all'
-  source?: 'all' | 'real' | 'adapted' | 'curated' | 'mock'
+  /** 'exam' 表示全部统考真题（含 real 与 adapted 共 846 题） */
+  source?: 'all' | 'exam' | 'real' | 'adapted' | 'curated' | 'mock'
   keyword?: string
   /** 限定题号白名单（收藏筛选等） */
   ids?: Set<string>
@@ -199,7 +200,13 @@ export function filterQuestions(f: QuestionFilter): Question[] {
     if (f.years && f.years.length > 0 && !f.years.includes(q.year)) return false
     if (f.type && f.type !== 'all' && q.type !== f.type) return false
     if (f.difficulty && f.difficulty !== 'all' && q.difficulty !== f.difficulty) return false
-    if (f.source && f.source !== 'all' && q.source !== f.source) return false
+    if (f.source && f.source !== 'all') {
+      if (f.source === 'exam') {
+        if (q.source !== 'real' && q.source !== 'adapted') return false
+      } else if (q.source !== f.source) {
+        return false
+      }
+    }
     if (kw) {
       const hay = `${q.question} ${q.topic} ${q.explanation}`.toLowerCase()
       if (!hay.includes(kw)) return false

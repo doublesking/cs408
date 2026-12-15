@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { QuestionBody } from '@/components/question-body'
 import { DifficultyBadge, SourceBadge, SubjectBadge, TopicBadge, YearBadge } from '@/components/badges'
-import { getQuestion, QUESTION_MAP } from '@/data'
+import { getQuestion, ALL_MAP } from '@/data'
 import { SUBJECTS, SUBJECT_ORDER } from '@/data/types'
 import type { SubjectCode } from '@/data/types'
 import { useProgress, useUI, favoritedQids } from '@/lib/store'
@@ -27,7 +27,7 @@ export function FavoritesView() {
     () =>
       SUBJECT_ORDER.map((code) => ({
         code,
-        items: favQids.filter((qid) => QUESTION_MAP.get(qid)?.subject === code),
+        items: favQids.filter((qid) => ALL_MAP.get(qid)?.subject === code),
       })).filter((g) => g.items.length > 0),
     [favQids],
   )

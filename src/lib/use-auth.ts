@@ -105,8 +105,15 @@ async function pullMerge(): Promise<void> {
       daily: typeof p.daily
       exams: typeof p.exams
       favorites: typeof p.favorites
+      learnedChapters?: typeof p.learnedChapters
       syncedAt: number
-    }>('/api/sync', { records: p.records, daily: p.daily, exams: p.exams, favorites: p.favorites })
+    }>('/api/sync', {
+      records: p.records,
+      daily: p.daily,
+      exams: p.exams,
+      favorites: p.favorites,
+      learnedChapters: p.learnedChapters,
+    })
     applying = true
     try {
       useProgress.setState({
@@ -114,6 +121,7 @@ async function pullMerge(): Promise<void> {
         daily: res.daily,
         exams: res.exams,
         favorites: res.favorites,
+        learnedChapters: res.learnedChapters ?? p.learnedChapters,
       })
     } finally {
       applying = false
@@ -140,6 +148,7 @@ async function push(force = false): Promise<void> {
       daily: p.daily,
       exams: p.exams,
       favorites: p.favorites,
+      learnedChapters: p.learnedChapters,
       force,
     })
     useAuth.setState({ syncStatus: 'ok', lastSyncAt: res.syncedAt || Date.now() })

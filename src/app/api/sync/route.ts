@@ -47,6 +47,7 @@ const Body = z.object({
   daily: z.record(z.string(), z.number()),
   exams: z.array(ExamRecord),
   favorites: z.record(z.string(), FavEntry).optional().default({}),
+  learnedChapters: z.record(z.string(), z.number()).optional().default({}),
   force: z.boolean().optional(),
 })
 
@@ -109,13 +110,14 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: '数据格式不合法' }, { status: 400 })
     }
-    const { records, daily, exams, favorites, force } = parsed.data
+    const { records, daily, exams, favorites, learnedChapters, force } = parsed.data
     const existing = await db.syncState.findUnique({ where: { userId: user.id } })
 
     let nextRecords = records
     let nextDaily = daily
     let nextExams = exams
     let nextFavorites = favorites
+    let nextLearned = learnedChapters
     if (!force && existing) {
       const prev = {
         records: JSON.parse(existing.records || '{}') as Record<string, z.infer<typeof QRecord>>,
@@ -125,11 +127,13 @@ export async function POST(req: NextRequest) {
           string,
           z.infer<typeof FavEntry>
         >,
+        learnedChapters: JSON.parse(existing.learnedChapters || '{}') as Record<string, number>,
       }
       nextRecords = mergeRecords(prev.records, records)
       nextDaily = mergeDaily(prev.daily, daily)
       nextExams = mergeExams(prev.exams, exams)
       nextFavorites = mergeFavorites(prev.favorites, favorites)
+      nextLearned = mergeDaily(prev.learnedChapters, learnedChapters)
     }
 
     await db.syncState.upsert({
@@ -139,6 +143,7 @@ export async function POST(req: NextRequest) {
         daily: JSON.stringify(nextDaily),
         exams: JSON.stringify(nextExams),
         favorites: JSON.stringify(nextFavorites),
+        learnedChapters: JSON.stringify(nextLearned),
       },
       create: {
         userId: user.id,
@@ -146,6 +151,7 @@ export async function POST(req: NextRequest) {
         daily: JSON.stringify(nextDaily),
         exams: JSON.stringify(nextExams),
         favorites: JSON.stringify(nextFavorites),
+        learnedChapters: JSON.stringify(nextLearned),
       },
     })
 
@@ -154,6 +160,7 @@ export async function POST(req: NextRequest) {
       daily: nextDaily,
       exams: nextExams,
       favorites: nextFavorites,
+      learnedChapters: nextLearned,
       syncedAt: Date.now(),
     })
   } catch (e) {
@@ -171,6 +178,7 @@ export async function GET() {
     daily: s ? JSON.parse(s.daily || '{}') : {},
     exams: s ? JSON.parse(s.exams || '[]') : [],
     favorites: s ? JSON.parse(s.favorites || '{}') : {},
+    learnedChapters: s ? JSON.parse(s.learnedChapters || '{}') : {},
     syncedAt: s?.updatedAt ? new Date(s.updatedAt).getTime() : 0,
   })
 }

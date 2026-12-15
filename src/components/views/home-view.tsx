@@ -7,6 +7,7 @@ import {
   BookMarked,
   BookX,
   Cpu,
+  Flame,
   Globe,
   ListChecks,
   NotebookPen,
@@ -18,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { CoverHero } from '@/components/cover-hero'
 import { QuestionCard } from '@/components/question-card'
-import { QUESTIONS, TOTAL, YEARS, CURATED, MOCKS, ALL_QUESTIONS } from '@/data'
+import { QUESTIONS, TOTAL, YEARS, CURATED, MOCKS, ALL_QUESTIONS, ALL_MAP } from '@/data'
 import { NOTE_CATEGORIES } from '@/data/notes'
 import { SUBJECTS, SUBJECT_ORDER } from '@/data/types'
 import type { SubjectCode } from '@/data/types'
@@ -60,10 +61,7 @@ export function HomeView() {
   )
   const subjects = SUBJECT_ORDER.map((code) => {
     const total = ALL_QUESTIONS.filter((q) => q.subject === code).length
-    const recs = Object.entries(records).filter(([qid]) => {
-      const q = ALL_QUESTIONS.find((x) => x.id === qid)
-      return q?.subject === code
-    })
+    const recs = Object.entries(records).filter(([qid]) => ALL_MAP.get(qid)?.subject === code)
     let correct = 0
     let answered = 0
     recs.forEach(([, r]) => {
@@ -84,6 +82,28 @@ export function HomeView() {
       <CoverHero />
 
       <div id="cover-next" className="scroll-mt-20" />
+
+      {/* ============ 五天冲刺直达卡 ============ */}
+      <section aria-label="五天刷分冲刺">
+        <Card className="border-primary/40 bg-gradient-to-r from-emerald-500/10 via-card to-teal-500/10 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl space-y-1.5">
+              <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-primary">
+                <Flame className="h-3.5 w-3.5" />
+                5-DAY SPRINT · 学练并行刷分模式
+              </p>
+              <h2 className="text-xl font-bold">五天极速过一遍 408：记知识点 + 直刷近 10 年真题</h2>
+              <p className="text-sm text-muted-foreground">
+                按 Day 1–5 排好四科核心章节与公式速查，内置「背诵挖空」主动回忆开关、章节打卡与一键直刷本节未做真题。
+              </p>
+            </div>
+            <Button size="lg" className="gap-2 font-semibold" onClick={() => setView('sprint')}>
+              <Flame className="h-4 w-4" />
+              进入五天冲刺
+            </Button>
+          </div>
+        </Card>
+      </section>
 
       {/* ============ 数据速览 ============ */}
       <section aria-label="数据速览">

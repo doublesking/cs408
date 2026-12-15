@@ -46,12 +46,15 @@ interface ProgressState {
   exams: ExamRecord[]
   /** 题目收藏 + 备注（qid -> 条目） */
   favorites: Record<string, FavEntry>
+  /** 已掌握/打卡的笔记章节（chapterId -> 最近打卡时间戳，0 表示取消） */
+  learnedChapters: Record<string, number>
   submitAnswer: (qid: string, result: 'correct' | 'wrong') => void
   markApplication: (qid: string, mastered: boolean) => void
   addExam: (rec: Omit<ExamRecord, 'id' | 'ts'> & { id?: string }) => void
   updateExam: (id: string, patch: Partial<ExamRecord>) => void
   toggleFavorite: (qid: string) => void
   setNote: (qid: string, note: string) => void
+  toggleChapterLearned: (chapterId: string) => void
   resetAll: () => void
 }
 
@@ -69,6 +72,7 @@ export const useProgress = create<ProgressState>()(
       daily: {},
       exams: [],
       favorites: {},
+      learnedChapters: {},
       submitAnswer: (qid, result) =>
         set((s) => {
           const prev = s.records[qid]
@@ -98,7 +102,7 @@ export const useProgress = create<ProgressState>()(
           const key = todayKey()
           return {
             records: { ...s.records, [qid]: rec },
-            daily: { ...s.daily, [key]: (s.daily[key] ?? 1) },
+            daily: { ...s.daily, [key]: (s.daily[key] ?? 0) + 1 },
           }
         }),
       addExam: (rec) =>
@@ -132,7 +136,17 @@ export const useProgress = create<ProgressState>()(
             },
           }
         }),
-      resetAll: () => set({ records: {}, daily: {}, exams: [], favorites: {} }),
+      toggleChapterLearned: (chapterId) =>
+        set((s) => {
+          const cur = s.learnedChapters[chapterId] ?? 0
+          return {
+            learnedChapters: {
+              ...s.learnedChapters,
+              [chapterId]: cur > 0 ? 0 : Date.now(),
+            },
+          }
+        }),
+      resetAll: () => set({ records: {}, daily: {}, exams: [], favorites: {}, learnedChapters: {} }),
     }),
     {
       name: '408lab-progress-v1',
@@ -144,6 +158,7 @@ export const useProgress = create<ProgressState>()(
 
 export type ViewId =
   | 'home'
+  | 'sprint'
   | 'questions'
   | 'practice'
   | 'exam'
@@ -168,6 +183,8 @@ interface UIState {
   questionsSubject: SubjectCode | 'all' | null
   /** 题库视图的搜索预置（经验笔记考点跳转） */
   questionsKeyword: string | null
+  /** 笔记视图的目标章节预置 */
+  noteChapterPreset: string | null
   setView: (v: ViewId) => void
   openQuestion: (qid: string) => void
   setFocus: (qid: string | null) => void
@@ -175,8 +192,10 @@ interface UIState {
   consumePracticePreset: () => PracticeConfig | null
   openQuestionsWith: (subject: SubjectCode | 'all') => void
   openQuestionsSearch: (keyword: string) => void
+  openNoteChapter: (chapterId: string) => void
   consumeQuestionsSubject: () => SubjectCode | 'all' | null
   consumeQuestionsKeyword: () => string | null
+  consumeNoteChapterPreset: () => string | null
 }
 
 export const useUI = create<UIState>((set, get) => ({
@@ -185,6 +204,7 @@ export const useUI = create<UIState>((set, get) => ({
   practicePreset: null,
   questionsSubject: null,
   questionsKeyword: null,
+  noteChapterPreset: null,
   setView: (v) => set({ view: v, focusQid: null }),
   openQuestion: (qid) => set({ view: 'questions', focusQid: qid }),
   setFocus: (qid) => set({ focusQid: qid }),
@@ -197,6 +217,7 @@ export const useUI = create<UIState>((set, get) => ({
   openQuestionsWith: (subject) => set({ view: 'questions', questionsSubject: subject, focusQid: null }),
   openQuestionsSearch: (keyword) =>
     set({ view: 'questions', questionsSubject: 'all', questionsKeyword: keyword, focusQid: null }),
+  openNoteChapter: (chapterId) => set({ view: 'notes', noteChapterPreset: chapterId, focusQid: null }),
   consumeQuestionsSubject: () => {
     const v = get().questionsSubject
     if (v) set({ questionsSubject: null })
@@ -205,6 +226,11 @@ export const useUI = create<UIState>((set, get) => ({
   consumeQuestionsKeyword: () => {
     const v = get().questionsKeyword
     if (v) set({ questionsKeyword: null })
+    return v
+  },
+  consumeNoteChapterPreset: () => {
+    const v = get().noteChapterPreset
+    if (v) set({ noteChapterPreset: null })
     return v
   },
 }))
