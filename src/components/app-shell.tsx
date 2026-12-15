@@ -14,6 +14,7 @@ import { ReadingProgress } from '@/components/reading-progress'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { AuthMenu } from '@/components/auth-menu'
 import { CommandSearch } from '@/components/command-search'
+import { XinglingPet } from '@/components/xingling-pet'
 import { useSyncBridge } from '@/lib/use-auth'
 import { HomeView } from '@/components/views/home-view'
 import { SprintView } from '@/components/views/sprint-view'
@@ -266,6 +267,7 @@ export function AppShell() {
         </div>
       </footer>
       <CommandSearch open={searchOpen} onOpenChange={setSearchOpen} />
+      <XinglingPet />
     </div>
   )
 }

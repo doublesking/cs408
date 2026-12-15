@@ -11,7 +11,7 @@ import { VisualPlayer } from '@/components/visuals/visual-player'
 import { SolutionTemplate } from '@/components/solution-template'
 import { QuestionFavNote } from '@/components/fav-note'
 import { QuestionAiHelper } from '@/components/question-ai-helper'
-import { useProgress } from '@/lib/store'
+import { useProgress, useUI } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 interface QuestionBodyProps {
@@ -38,6 +38,7 @@ export function QuestionBody({
   const submitAnswer = useProgress((s) => s.submitAnswer)
   const markApplication = useProgress((s) => s.markApplication)
   const hasRecord = useProgress((s) => !!s.records[q.id])
+  const setPetQuestion = useUI((s) => s.setPetQuestion)
   const [selected, setSelected] = React.useState<string | null>(null)
   const [revealed, setRevealed] = React.useState(false)
   const [selfMarked, setSelfMarked] = React.useState<'mastered' | 'unmastered' | null>(null)
@@ -51,6 +52,34 @@ export function QuestionBody({
 
   const answered = mode === 'review' ? true : selected !== null || externalSelected != null
   const current = mode === 'review' ? reviewSelected ?? null : externalSelected ?? selected
+  const effectiveAnswered = q.type === 'application' ? (revealed || mode === 'review') : answered
+
+  // 实时同步当前题目上下文给常驻桌宠星玲（答题前防剧透，作答后带解析）
+  React.useEffect(() => {
+    setPetQuestion({
+      id: q.id,
+      topic: q.topic,
+      subject: q.subject,
+      year: q.year,
+      origin: q.origin,
+      type: q.type,
+      question: q.question,
+      code: q.code,
+      options: q.options,
+      answered: effectiveAnswered,
+      userSelected: current,
+      answer: q.type === 'single' ? q.answer : q.answerText,
+      explanation: q.explanation,
+    })
+  }, [q, effectiveAnswered, current, setPetQuestion])
+
+  React.useEffect(() => {
+    return () => {
+      if (useUI.getState().petQuestion?.id === q.id) {
+        useUI.getState().setPetQuestion(null)
+      }
+    }
+  }, [q.id])
 
   const pick = (letter: string) => {
     if (mode === 'review' || selected !== null) return
@@ -277,13 +306,13 @@ export function QuestionBody({
         </div>
       )}
 
-      {/* 收藏 + 备注 + AI 追问（作答后 / 复盘模式 / 综合题 / 曾做过均展示） */}
-      {(answered || mode === 'review' || q.type === 'application' || hasRecord) && (
-        <div className="flex flex-col gap-3">
-          <QuestionAiHelper q={q} userSelected={current} />
+      {/* 星玲快捷入口（答题前也能问考点不剧透，答题后可复盘追问） */}
+      <div className="flex flex-col gap-3">
+        <QuestionAiHelper q={q} answered={effectiveAnswered} userSelected={current} />
+        {(answered || mode === 'review' || q.type === 'application' || hasRecord) && (
           <QuestionFavNote qid={q.id} />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

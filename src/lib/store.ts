@@ -247,6 +247,34 @@ interface PracticeConfig {
   title: string
 }
 
+export interface PetQuestionContext {
+  id: string
+  topic: string
+  subject: SubjectCode
+  year: number
+  origin?: string
+  type: 'single' | 'application'
+  question: string
+  code?: { lang: string; text: string }
+  options?: string[]
+  /** 答题前为 false（防剧透模式），作答/复盘后为 true */
+  answered: boolean
+  userSelected?: string | null
+  answer?: string
+  explanation?: string
+}
+
+export interface PetChapterContext {
+  id: string
+  title: string
+  brief: string
+}
+
+export interface PetPromptRequest {
+  text: string
+  ts: number
+}
+
 interface UIState {
   view: ViewId
   /** 从首页/错题本点开的题目详情 */
@@ -259,6 +287,11 @@ interface UIState {
   questionsKeyword: string | null
   /** 笔记视图的目标章节预置 */
   noteChapterPreset: string | null
+  /** 常驻桌宠（星玲）弹窗开关与当前学习上下文 */
+  petOpen: boolean
+  petQuestion: PetQuestionContext | null
+  petChapter: PetChapterContext | null
+  petPromptRequest: PetPromptRequest | null
   setView: (v: ViewId) => void
   openQuestion: (qid: string) => void
   setFocus: (qid: string | null) => void
@@ -270,6 +303,11 @@ interface UIState {
   consumeQuestionsSubject: () => SubjectCode | 'all' | null
   consumeQuestionsKeyword: () => string | null
   consumeNoteChapterPreset: () => string | null
+  setPetOpen: (open: boolean) => void
+  setPetQuestion: (q: PetQuestionContext | null) => void
+  setPetChapter: (ch: PetChapterContext | null) => void
+  askPet: (promptText?: string) => void
+  consumePetPrompt: () => PetPromptRequest | null
 }
 
 export const useUI = create<UIState>((set, get) => ({
@@ -279,6 +317,10 @@ export const useUI = create<UIState>((set, get) => ({
   questionsSubject: null,
   questionsKeyword: null,
   noteChapterPreset: null,
+  petOpen: false,
+  petQuestion: null,
+  petChapter: null,
+  petPromptRequest: null,
   setView: (v) => set({ view: v, focusQid: null }),
   openQuestion: (qid) => set({ view: 'questions', focusQid: qid }),
   setFocus: (qid) => set({ focusQid: qid }),
@@ -306,6 +348,19 @@ export const useUI = create<UIState>((set, get) => ({
     const v = get().noteChapterPreset
     if (v) set({ noteChapterPreset: null })
     return v
+  },
+  setPetOpen: (open) => set({ petOpen: open }),
+  setPetQuestion: (q) => set({ petQuestion: q }),
+  setPetChapter: (ch) => set({ petChapter: ch }),
+  askPet: (promptText) =>
+    set({
+      petOpen: true,
+      petPromptRequest: promptText ? { text: promptText, ts: Date.now() } : null,
+    }),
+  consumePetPrompt: () => {
+    const p = get().petPromptRequest
+    if (p) set({ petPromptRequest: null })
+    return p
   },
 }))
 

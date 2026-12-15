@@ -62,6 +62,7 @@ export function NotesView() {
   const startPractice = useUI((s) => s.startPractice)
   const noteChapterPreset = useUI((s) => s.noteChapterPreset)
   const consumeNoteChapterPreset = useUI((s) => s.consumeNoteChapterPreset)
+  const setPetChapter = useUI((s) => s.setPetChapter)
   const records = useProgress((s) => s.records)
   const learnedChapters = useProgress((s) => s.learnedChapters)
   const toggleChapterLearned = useProgress((s) => s.toggleChapterLearned)
@@ -99,6 +100,19 @@ export function NotesView() {
 
   const freq = chapterFreq(current.ch, current.cat.id)
   const isLearned = (learnedChapters[current.ch.id] ?? 0) > 0
+
+  // 同步当前笔记章节给常驻桌宠星玲
+  React.useEffect(() => {
+    setPetChapter({
+      id: current.ch.id,
+      title: current.ch.title,
+      brief: current.ch.brief,
+    })
+  }, [current.ch.id, current.ch.title, current.ch.brief, setPetChapter])
+
+  React.useEffect(() => {
+    return () => setPetChapter(null)
+  }, [setPetChapter])
 
   const startChapterDrill = () => {
     const matched = chapterQuestions(current.ch, current.cat.id, { onlySingle: true })
