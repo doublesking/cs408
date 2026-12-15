@@ -43,6 +43,47 @@ export interface FavEntry {
   noteAt: number
 }
 
+/** 进行中的刷题训练会话（刷新/切页/跨设备可原地恢复） */
+export interface ActivePracticeSession {
+  qids: string[]
+  title: string
+  idx: number
+  answers: Record<string, 'correct' | 'wrong'>
+  /** 单选题每题实际选择的选项字母 */
+  selected: Record<string, string>
+  startedAt: number
+  updatedAt: number
+}
+
+/** 进行中的模拟考试会话（刷新/跨设备恢复答卷、草稿与剩余倒计时） */
+export interface ActiveExamSession {
+  qids: string[]
+  label: string
+  durationSec: number
+  fullPaper: boolean
+  recordId: string
+  idx: number
+  answers: Record<string, string>
+  drafts: Record<string, string>
+  marked: string[]
+  remain: number
+  updatedAt: number
+}
+
+export interface ActiveSessionsState {
+  practice: ActivePracticeSession | null
+  practiceUpdatedAt: number
+  exam: ActiveExamSession | null
+  examUpdatedAt: number
+}
+
+const EMPTY_ACTIVE_SESSIONS: ActiveSessionsState = {
+  practice: null,
+  practiceUpdatedAt: 0,
+  exam: null,
+  examUpdatedAt: 0,
+}
+
 interface ProgressState {
   records: Record<string, QRecord>
   /** 'YYYY-MM-DD' -> 当日答题次数 */
@@ -52,6 +93,8 @@ interface ProgressState {
   favorites: Record<string, FavEntry>
   /** 已掌握/打卡的笔记章节（chapterId -> 最近打卡时间戳，0 表示取消） */
   learnedChapters: Record<string, number>
+  /** 进行中的刷题/模考会话（持久化 + 云端同步，防刷新丢失） */
+  activeSessions: ActiveSessionsState
   submitAnswer: (qid: string, result: 'correct' | 'wrong') => void
   markApplication: (qid: string, mastered: boolean) => void
   markGraduated: (qid: string) => void
@@ -60,12 +103,15 @@ interface ProgressState {
   toggleFavorite: (qid: string) => void
   setNote: (qid: string, note: string) => void
   toggleChapterLearned: (chapterId: string) => void
+  setActivePractice: (session: ActivePracticeSession | null) => void
+  setActiveExam: (session: ActiveExamSession | null) => void
   importProgress: (data: {
     records?: Record<string, QRecord>
     daily?: Record<string, number>
     exams?: ExamRecord[]
     favorites?: Record<string, FavEntry>
     learnedChapters?: Record<string, number>
+    activeSessions?: ActiveSessionsState
   }) => void
   resetAll: () => void
 }
@@ -85,6 +131,7 @@ export const useProgress = create<ProgressState>()(
       exams: [],
       favorites: {},
       learnedChapters: {},
+      activeSessions: EMPTY_ACTIVE_SESSIONS,
       submitAnswer: (qid, result) =>
         set((s) => {
           const now = Date.now()
@@ -210,6 +257,28 @@ export const useProgress = create<ProgressState>()(
             },
           }
         }),
+      setActivePractice: (session) =>
+        set((s) => {
+          const now = Date.now()
+          return {
+            activeSessions: {
+              ...s.activeSessions,
+              practice: session ? { ...session, updatedAt: now } : null,
+              practiceUpdatedAt: now,
+            },
+          }
+        }),
+      setActiveExam: (session) =>
+        set((s) => {
+          const now = Date.now()
+          return {
+            activeSessions: {
+              ...s.activeSessions,
+              exam: session ? { ...session, updatedAt: now } : null,
+              examUpdatedAt: now,
+            },
+          }
+        }),
       importProgress: (data) =>
         set((s) => ({
           records: data.records ? { ...s.records, ...data.records } : s.records,
@@ -219,8 +288,17 @@ export const useProgress = create<ProgressState>()(
           learnedChapters: data.learnedChapters
             ? { ...s.learnedChapters, ...data.learnedChapters }
             : s.learnedChapters,
+          activeSessions: data.activeSessions ?? s.activeSessions,
         })),
-      resetAll: () => set({ records: {}, daily: {}, exams: [], favorites: {}, learnedChapters: {} }),
+      resetAll: () =>
+        set({
+          records: {},
+          daily: {},
+          exams: [],
+          favorites: {},
+          learnedChapters: {},
+          activeSessions: EMPTY_ACTIVE_SESSIONS,
+        }),
     }),
     {
       name: '408lab-progress-v1',

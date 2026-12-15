@@ -44,12 +44,51 @@ const FavEntry = z.object({
   noteAt: z.number(),
 })
 
+const ActivePractice = z.object({
+  qids: z.array(z.string()).max(200),
+  title: z.string().max(200),
+  idx: z.number().int().nonnegative(),
+  answers: z.record(z.string(), z.enum(['correct', 'wrong'])),
+  selected: z.record(z.string(), z.string()).optional().default({}),
+  startedAt: z.number(),
+  updatedAt: z.number(),
+})
+
+const ActiveExam = z.object({
+  qids: z.array(z.string()).max(100),
+  label: z.string().max(200),
+  durationSec: z.number().int().nonnegative(),
+  fullPaper: z.boolean(),
+  recordId: z.string().max(100),
+  idx: z.number().int().nonnegative(),
+  answers: z.record(z.string(), z.string()),
+  drafts: z.record(z.string(), z.string().max(12000)),
+  marked: z.array(z.string()).max(100),
+  remain: z.number().int().nonnegative(),
+  updatedAt: z.number(),
+})
+
+const ActiveSessions = z.object({
+  practice: ActivePractice.nullable().optional().default(null),
+  practiceUpdatedAt: z.number().nonnegative().optional().default(0),
+  exam: ActiveExam.nullable().optional().default(null),
+  examUpdatedAt: z.number().nonnegative().optional().default(0),
+})
+
+const EMPTY_ACTIVE_SESSIONS: z.infer<typeof ActiveSessions> = {
+  practice: null,
+  practiceUpdatedAt: 0,
+  exam: null,
+  examUpdatedAt: 0,
+}
+
 const Body = z.object({
   records: z.record(z.string(), QRecord),
   daily: z.record(z.string(), z.number()),
   exams: z.array(ExamRecord),
   favorites: z.record(z.string(), FavEntry).optional().default({}),
   learnedChapters: z.record(z.string(), z.number()).optional().default({}),
+  activeSessions: ActiveSessions.optional().default(EMPTY_ACTIVE_SESSIONS),
   force: z.boolean().optional(),
 })
 
@@ -104,6 +143,29 @@ function mergeFavorites(
   return out
 }
 
+function mergeActiveSessions(
+  a: z.infer<typeof ActiveSessions>,
+  b: z.infer<typeof ActiveSessions>,
+): z.infer<typeof ActiveSessions> {
+  const useBPractice = (b.practiceUpdatedAt ?? 0) >= (a.practiceUpdatedAt ?? 0)
+  const useBExam = (b.examUpdatedAt ?? 0) >= (a.examUpdatedAt ?? 0)
+  return {
+    practice: useBPractice ? b.practice : a.practice,
+    practiceUpdatedAt: Math.max(a.practiceUpdatedAt ?? 0, b.practiceUpdatedAt ?? 0),
+    exam: useBExam ? b.exam : a.exam,
+    examUpdatedAt: Math.max(a.examUpdatedAt ?? 0, b.examUpdatedAt ?? 0),
+  }
+}
+
+function parseActiveSessions(raw: string | null | undefined): z.infer<typeof ActiveSessions> {
+  try {
+    const parsed = ActiveSessions.safeParse(JSON.parse(raw || '{}'))
+    return parsed.success ? parsed.data : EMPTY_ACTIVE_SESSIONS
+  } catch {
+    return EMPTY_ACTIVE_SESSIONS
+  }
+}
+
 export async function POST(req: NextRequest) {
   const user = await getSessionUser()
   if (!user) return NextResponse.json({ error: '未登录' }, { status: 401 })
@@ -112,7 +174,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: '数据格式不合法' }, { status: 400 })
     }
-    const { records, daily, exams, favorites, learnedChapters, force } = parsed.data
+    const { records, daily, exams, favorites, learnedChapters, activeSessions, force } = parsed.data
     const existing = await db.syncState.findUnique({ where: { userId: user.id } })
 
     let nextRecords = records
@@ -120,6 +182,7 @@ export async function POST(req: NextRequest) {
     let nextExams = exams
     let nextFavorites = favorites
     let nextLearned = learnedChapters
+    let nextActive = activeSessions
     if (!force && existing) {
       const prev = {
         records: JSON.parse(existing.records || '{}') as Record<string, z.infer<typeof QRecord>>,
@@ -130,12 +193,14 @@ export async function POST(req: NextRequest) {
           z.infer<typeof FavEntry>
         >,
         learnedChapters: JSON.parse(existing.learnedChapters || '{}') as Record<string, number>,
+        activeSessions: parseActiveSessions(existing.activeSessions),
       }
       nextRecords = mergeRecords(prev.records, records)
       nextDaily = mergeDaily(prev.daily, daily)
       nextExams = mergeExams(prev.exams, exams)
       nextFavorites = mergeFavorites(prev.favorites, favorites)
       nextLearned = mergeDaily(prev.learnedChapters, learnedChapters)
+      nextActive = mergeActiveSessions(prev.activeSessions, activeSessions)
     }
 
     await db.syncState.upsert({
@@ -146,6 +211,7 @@ export async function POST(req: NextRequest) {
         exams: JSON.stringify(nextExams),
         favorites: JSON.stringify(nextFavorites),
         learnedChapters: JSON.stringify(nextLearned),
+        activeSessions: JSON.stringify(nextActive),
       },
       create: {
         userId: user.id,
@@ -154,6 +220,7 @@ export async function POST(req: NextRequest) {
         exams: JSON.stringify(nextExams),
         favorites: JSON.stringify(nextFavorites),
         learnedChapters: JSON.stringify(nextLearned),
+        activeSessions: JSON.stringify(nextActive),
       },
     })
 
@@ -163,6 +230,7 @@ export async function POST(req: NextRequest) {
       exams: nextExams,
       favorites: nextFavorites,
       learnedChapters: nextLearned,
+      activeSessions: nextActive,
       syncedAt: Date.now(),
     })
   } catch (e) {
@@ -181,6 +249,7 @@ export async function GET() {
     exams: s ? JSON.parse(s.exams || '[]') : [],
     favorites: s ? JSON.parse(s.favorites || '{}') : {},
     learnedChapters: s ? JSON.parse(s.learnedChapters || '{}') : {},
+    activeSessions: parseActiveSessions(s?.activeSessions),
     syncedAt: s?.updatedAt ? new Date(s.updatedAt).getTime() : 0,
   })
 }

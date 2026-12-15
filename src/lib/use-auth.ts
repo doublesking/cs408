@@ -106,6 +106,7 @@ async function pullMerge(): Promise<void> {
       exams: typeof p.exams
       favorites: typeof p.favorites
       learnedChapters?: typeof p.learnedChapters
+      activeSessions?: typeof p.activeSessions
       syncedAt: number
     }>('/api/sync', {
       records: p.records,
@@ -113,6 +114,7 @@ async function pullMerge(): Promise<void> {
       exams: p.exams,
       favorites: p.favorites,
       learnedChapters: p.learnedChapters,
+      activeSessions: p.activeSessions,
     })
     applying = true
     try {
@@ -122,6 +124,7 @@ async function pullMerge(): Promise<void> {
         exams: res.exams,
         favorites: res.favorites,
         learnedChapters: res.learnedChapters ?? p.learnedChapters,
+        activeSessions: res.activeSessions ?? p.activeSessions,
       })
     } finally {
       applying = false
@@ -149,6 +152,7 @@ async function push(force = false): Promise<void> {
       exams: p.exams,
       favorites: p.favorites,
       learnedChapters: p.learnedChapters,
+      activeSessions: p.activeSessions,
       force,
     })
     useAuth.setState({ syncStatus: 'ok', lastSyncAt: res.syncedAt || Date.now() })
@@ -163,14 +167,41 @@ async function push(force = false): Promise<void> {
   }
 }
 
-/** 进度变化后的防抖推送（4s） */
+/** 进度变化后的防抖推送（800ms，快速落云且不刷爆请求） */
 export function schedulePush(): void {
   if (!useAuth.getState().user || applying) return
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => {
     timer = null
     void push()
-  }, 4000)
+  }, 800)
+}
+
+/** 刷新 / 切后台兜底推送（keepalive 确保页面卸载前送达云端） */
+function flushKeepalive(): void {
+  if (OFFLINE_MODE || !useAuth.getState().user || applying) return
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
+  const p = useProgress.getState()
+  try {
+    void fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        records: p.records,
+        daily: p.daily,
+        exams: p.exams,
+        favorites: p.favorites,
+        learnedChapters: p.learnedChapters,
+        activeSessions: p.activeSessions,
+      }),
+    })
+  } catch {
+    /* 忽略卸载阶段异常 */
+  }
 }
 
 /** 清空数据后立即强制覆盖云端 */
@@ -185,7 +216,8 @@ export function forcePush(): void {
 
 /**
  * 同步桥：挂在 AppShell 中一次性调用。
- * - 进度任何变化（登录状态下）→ 防抖推送云端
+ * - 进度任何变化（登录状态下）→ 800ms 防抖推送云端
+ * - 页面刷新/隐藏时 → keepalive 立刻兜底推送
  */
 export function useSyncBridge(): void {
   React.useEffect(() => {
@@ -193,6 +225,16 @@ export function useSyncBridge(): void {
     const unsub = useProgress.subscribe(() => {
       if (!applying) schedulePush()
     })
-    return unsub
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushKeepalive()
+    }
+    const onPageHide = () => flushKeepalive()
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      unsub()
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', onPageHide)
+    }
   }, [])
 }

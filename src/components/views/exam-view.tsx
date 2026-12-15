@@ -90,9 +90,12 @@ export function ExamView() {
   const updateExam = useProgress((s) => s.updateExam)
   const submitAnswer = useProgress((s) => s.submitAnswer)
   const markApplication = useProgress((s) => s.markApplication)
+  const activeExam = useProgress((s) => s.activeSessions?.exam ?? null)
+  const setActiveExam = useProgress((s) => s.setActiveExam)
 
   const [phase, setPhase] = React.useState<Phase>('setup')
   const [exam, setExam] = React.useState<ExamState | null>(null)
+  const restoredIdRef = React.useRef<string | null>(null)
   const [mockKey, setMockKey] = React.useState<string>(MOCK_PAPERS[0]?.key ?? '')
   const [year, setYear] = React.useState<number>(YEARS[YEARS.length - 1])
   const [subjects, setSubjects] = React.useState<SubjectCode[]>([...SUBJECT_ORDER])
@@ -110,8 +113,32 @@ export function ExamView() {
 
   const current = exam && exam.qids[idx] ? getQuestion(exam.qids[idx]) : undefined
 
+  // 自动恢复未交卷的模拟考试（刷新或跨设备云同步拉回时生效）
+  React.useEffect(() => {
+    if (phase !== 'setup' || !activeExam) return
+    if (restoredIdRef.current === activeExam.recordId) return
+    restoredIdRef.current = activeExam.recordId
+    setExam({
+      qids: activeExam.qids,
+      label: activeExam.label,
+      durationSec: activeExam.durationSec,
+      fullPaper: activeExam.fullPaper,
+      recordId: activeExam.recordId,
+    })
+    setIdx(Math.min(activeExam.idx, Math.max(0, activeExam.qids.length - 1)))
+    setAnswers(activeExam.answers ?? {})
+    setDrafts(activeExam.drafts ?? {})
+    setMarked(new Set(activeExam.marked ?? []))
+    setRemain(Math.max(1, activeExam.remain))
+    setAutoSubmitted(false)
+    setReviewIdx(0)
+    setSelfGrades({})
+    setPhase('running')
+  }, [phase, activeExam])
+
   const start = (qids: string[], label: string, durationSec: number, fullPaper: boolean) => {
     const recordId = `exam-${Date.now()}`
+    restoredIdRef.current = recordId
     setExam({ qids, label, durationSec, fullPaper, recordId })
     // 关键：同步初始化剩余时间，避免 phase 变为 running 的那一帧
     // remain 仍为旧值 0 而触发“超时自动交卷”
@@ -124,6 +151,19 @@ export function ExamView() {
     setReviewIdx(0)
     setSelfGrades({})
     setPhase('running')
+    setActiveExam({
+      qids,
+      label,
+      durationSec,
+      fullPaper,
+      recordId,
+      idx: 0,
+      answers: {},
+      drafts: {},
+      marked: [],
+      remain: durationSec,
+      updatedAt: Date.now(),
+    })
   }
 
   /** 历年真题整卷：47 题（40 单选 + 7 综合），180 分钟，150 分 */
@@ -191,10 +231,45 @@ export function ExamView() {
         durationSec: exam.durationSec - remain,
         perSubject,
       })
+      setActiveExam(null)
       setPhase('result')
     },
-    [exam, answers, remain, addExam, submitAnswer],
+    [exam, answers, remain, addExam, submitAnswer, setActiveExam],
   )
+
+  // 模考作答过程自动持久化（切题/选择/草稿/标记实时存，倒计时每 10 秒落盘一次）
+  const remainRef = React.useRef(remain)
+  remainRef.current = remain
+  React.useEffect(() => {
+    if (phase !== 'running' || !exam) return
+    setActiveExam({
+      qids: exam.qids,
+      label: exam.label,
+      durationSec: exam.durationSec,
+      fullPaper: exam.fullPaper,
+      recordId: exam.recordId,
+      idx,
+      answers,
+      drafts,
+      marked: Array.from(marked),
+      remain: remainRef.current,
+      updatedAt: Date.now(),
+    })
+  }, [phase, exam, idx, answers, drafts, marked, setActiveExam])
+
+  React.useEffect(() => {
+    if (phase !== 'running' || !exam) return
+    const timer = setInterval(() => {
+      const cur = useProgress.getState().activeSessions?.exam
+      if (!cur || cur.recordId !== exam.recordId) return
+      setActiveExam({
+        ...cur,
+        remain: remainRef.current,
+        updatedAt: Date.now(),
+      })
+    }, 10000)
+    return () => clearInterval(timer)
+  }, [phase, exam, setActiveExam])
 
   // 倒计时（remain 已在 start() 中同步初始化）
   React.useEffect(() => {

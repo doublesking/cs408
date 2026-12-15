@@ -26,6 +26,7 @@ const DDL = [
     "exams" TEXT NOT NULL DEFAULT '[]',
     "favorites" TEXT NOT NULL DEFAULT '{}',
     "learnedChapters" TEXT NOT NULL DEFAULT '{}',
+    "activeSessions" TEXT NOT NULL DEFAULT '{}',
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "SyncState_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
   );`,
@@ -39,12 +40,17 @@ async function main() {
   for (const sql of DDL) {
     await prisma.$executeRawUnsafe(sql)
   }
-  // 兼容从原版旧库升级：若 SyncState 缺 learnedChapters 列则自动补齐
+  // 兼容从旧库升级：自动补齐新增列
   const cols = await prisma.$queryRawUnsafe(`PRAGMA table_info("SyncState");`)
-  const hasLearned = Array.isArray(cols) && cols.some((c) => c.name === 'learnedChapters')
-  if (!hasLearned) {
+  const colNames = new Set(Array.isArray(cols) ? cols.map((c) => c.name) : [])
+  if (!colNames.has('learnedChapters')) {
     await prisma.$executeRawUnsafe(
       `ALTER TABLE "SyncState" ADD COLUMN "learnedChapters" TEXT NOT NULL DEFAULT '{}';`,
+    )
+  }
+  if (!colNames.has('activeSessions')) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "SyncState" ADD COLUMN "activeSessions" TEXT NOT NULL DEFAULT '{}';`,
     )
   }
   console.log('[408Lab] SQLite schema ready.')

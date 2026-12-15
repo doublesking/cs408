@@ -35,6 +35,7 @@ model SyncState {
   exams           String   @default("[]")
   favorites       String   @default("{}")
   learnedChapters String   @default("{}")
+  activeSessions  String   @default("{}")
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   updatedAt       DateTime @updatedAt
 }

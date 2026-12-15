@@ -56,8 +56,19 @@ export function PracticeView() {
   const consumePreset = useUI((s) => s.consumePracticePreset)
   const startPractice = useUI((s) => s.startPractice)
   const records = useProgress((s) => s.records)
+  const activePractice = useProgress((s) => s.activeSessions?.practice ?? null)
+  const setActivePractice = useProgress((s) => s.setActivePractice)
 
-  const [session, setSession] = React.useState<{ qids: string[]; title: string } | null>(null)
+  const [mounted, setMounted] = React.useState(false)
+  React.useEffect(() => setMounted(true), [])
+
+  // 本组完成后保留的小结快照（清除进行中会话后仍可查看小结与只练错题）
+  const [summary, setSummary] = React.useState<{
+    qids: string[]
+    title: string
+    answers: Record<string, 'correct' | 'wrong'>
+    startedAt: number
+  } | null>(null)
 
   // 配置项（默认近 10 年统考真题 + 仅未做优先，适合五天冲刺刷分）
   const [subject, setSubject] = React.useState<SubjectCode | 'all'>('all')
@@ -69,24 +80,29 @@ export function PracticeView() {
   const [count, setCount] = React.useState(20)
   const [shuffle, setShuffle] = React.useState(true)
 
-  // 会话状态
-  const [idx, setIdx] = React.useState(0)
-  const [answers, setAnswers] = React.useState<Record<string, 'correct' | 'wrong'>>({})
-  const [finished, setFinished] = React.useState(false)
-  const [startedAt, setStartedAt] = React.useState(0)
-
   // 消费预置（支持跨页跳转与结算页「只练错题」同页触发）
   React.useEffect(() => {
     if (!practicePreset) return
     const p = consumePreset()
     if (p) {
-      setSession(p)
-      setIdx(0)
-      setAnswers({})
-      setFinished(false)
-      setStartedAt(Date.now())
+      const now = Date.now()
+      setSummary(null)
+      setActivePractice({
+        qids: p.qids,
+        title: p.title,
+        idx: 0,
+        answers: {},
+        selected: {},
+        startedAt: now,
+        updatedAt: now,
+      })
     }
-  }, [practicePreset, consumePreset])
+  }, [practicePreset, consumePreset, setActivePractice])
+
+  const session = mounted ? activePractice : null
+  const idx = session ? Math.min(session.idx, Math.max(0, session.qids.length - 1)) : 0
+  const answers = session?.answers ?? {}
+  const selectedMap = session?.selected ?? {}
 
   const current = session && session.qids[idx] ? getQuestion(session.qids[idx]) : undefined
   const answeredCurrent = current ? answers[current.id] !== undefined : false
@@ -111,11 +127,17 @@ export function PracticeView() {
     const picked = shuffle
       ? [...matchedPool].sort(() => Math.random() - 0.5).slice(0, count)
       : matchedPool.slice(0, count)
-    setSession({ qids: picked.map((q) => q.id), title: buildTitle(picked.length) })
-    setIdx(0)
-    setAnswers({})
-    setFinished(false)
-    setStartedAt(Date.now())
+    const now = Date.now()
+    setSummary(null)
+    setActivePractice({
+      qids: picked.map((q) => q.id),
+      title: buildTitle(picked.length),
+      idx: 0,
+      answers: {},
+      selected: {},
+      startedAt: now,
+      updatedAt: now,
+    })
   }
 
   const BANK_LABEL: Record<typeof bank, string> = {
@@ -134,22 +156,49 @@ export function PracticeView() {
   const buildTitle = (actualCount: number) =>
     `${BANK_LABEL[bank]} · ${subject === 'all' ? '全部科目' : SUBJECTS[subject].name} · ${bank === 'exam' ? `${fromYear}-${toYear} · ` : ''}${STATUS_LABEL[statusFilter]} · ${actualCount} 题`
 
-  const recordAnswer = (result: 'correct' | 'wrong') => {
-    if (!current) return
-    setAnswers((a) => ({ ...a, [current.id]: result }))
+  const jumpTo = React.useCallback(
+    (nextIdx: number) => {
+      if (!session) return
+      const clamped = Math.max(0, Math.min(session.qids.length - 1, nextIdx))
+      setActivePractice({
+        ...session,
+        idx: clamped,
+        updatedAt: Date.now(),
+      })
+    },
+    [session, setActivePractice],
+  )
+
+  const recordAnswer = (result: 'correct' | 'wrong', chosen?: string) => {
+    if (!current || !session) return
+    setActivePractice({
+      ...session,
+      answers: { ...session.answers, [current.id]: result },
+      selected: chosen ? { ...(session.selected ?? {}), [current.id]: chosen } : (session.selected ?? {}),
+      updatedAt: Date.now(),
+    })
   }
 
   const next = React.useCallback(() => {
     if (!session) return
-    if (idx < session.qids.length - 1) setIdx((i) => i + 1)
-    else setFinished(true)
-  }, [session, idx])
+    if (idx < session.qids.length - 1) {
+      jumpTo(idx + 1)
+    } else {
+      setSummary({
+        qids: session.qids,
+        title: session.title,
+        answers: session.answers,
+        startedAt: session.startedAt,
+      })
+      setActivePractice(null)
+    }
+  }, [session, idx, jumpTo, setActivePractice])
 
-  const prev = () => setIdx((i) => Math.max(0, i - 1))
+  const prev = React.useCallback(() => jumpTo(idx - 1), [jumpTo, idx])
 
   // 键盘快捷键：A-D / 1-4 选择，→ 或 Enter 下一题
   React.useEffect(() => {
-    if (!current || finished) return
+    if (!current || summary) return
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
       const k = e.key.toLowerCase()
@@ -179,7 +228,91 @@ export function PracticeView() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [current, answeredCurrent, finished, next])
+  }, [current, answeredCurrent, summary, next, prev])
+
+  /* ---------------- 小结页 ---------------- */
+  if (summary && !session) {
+    const total = summary.qids.length
+    const correct = Object.values(summary.answers).filter((r) => r === 'correct').length
+    const wrongQids = summary.qids.filter((qid) => summary.answers[qid] === 'wrong')
+    const minutes = Math.round((Date.now() - summary.startedAt) / 60000)
+    return (
+      <div className="flex flex-col items-center gap-6 py-8">
+        <div className="text-center">
+          <p className="font-mono text-xs text-primary">$ practice --summary</p>
+          <h1 className="mt-2 text-3xl font-bold">本组完成！</h1>
+        </div>
+        <div className="grid w-full max-w-lg grid-cols-3 gap-4">
+          <Card className="bg-card/90 p-4 text-center">
+            <p className="font-mono text-3xl font-bold text-primary tabular-nums">
+              {total > 0 ? Math.round((correct / total) * 100) : 0}%
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">正确率</p>
+          </Card>
+          <Card className="bg-card/90 p-4 text-center">
+            <p className="font-mono text-3xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {correct}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">答对</p>
+          </Card>
+          <Card className="bg-card/90 p-4 text-center">
+            <p className="font-mono text-3xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+              {total - correct}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">答错</p>
+          </Card>
+        </div>
+        <p className="font-mono text-xs text-muted-foreground">
+          用时约 {minutes} 分钟 · {summary.title}
+        </p>
+        {wrongQids.length > 0 && (
+          <Card className="w-full max-w-lg bg-card/90 p-5">
+            <p className="mb-3 font-mono text-xs font-semibold text-rose-600 dark:text-rose-400">
+              错题已自动加入错题本：
+            </p>
+            <ul className="space-y-1.5">
+              {wrongQids.slice(0, 6).map((qid) => {
+                const q = ALL_MAP.get(qid)
+                if (!q) return null
+                return (
+                  <li key={qid} className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                    <span className="font-mono">{qid}</span>
+                    <span className="truncate">{q.topic}</span>
+                    <YearBadge year={q.year} origin={q.origin} />
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button className="gap-2" onClick={buildSession}>
+            <RefreshCw className="h-4 w-4" />
+            再来一组
+          </Button>
+          {wrongQids.length > 0 && (
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={() =>
+                startPractice({
+                  qids: wrongQids,
+                  title: '本组错题重练',
+                })
+              }
+            >
+              <Target className="h-4 w-4" />
+              只练错题
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => setSummary(null)}>
+            返回配置
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
   /* ---------------- 配置页 ---------------- */
   if (!session) {
@@ -312,97 +445,13 @@ export function PracticeView() {
     )
   }
 
-  /* ---------------- 小结页 ---------------- */
-  if (finished) {
-    const total = session.qids.length
-    const correct = Object.values(answers).filter((r) => r === 'correct').length
-    const wrongQids = session.qids.filter((qid) => answers[qid] === 'wrong')
-    const minutes = Math.round((Date.now() - startedAt) / 60000)
-    return (
-      <div className="flex flex-col items-center gap-6 py-8">
-        <div className="text-center">
-          <p className="font-mono text-xs text-primary">$ practice --summary</p>
-          <h1 className="mt-2 text-3xl font-bold">本组完成！</h1>
-        </div>
-        <div className="grid w-full max-w-lg grid-cols-3 gap-4">
-          <Card className="bg-card/90 p-4 text-center">
-            <p className="font-mono text-3xl font-bold text-primary tabular-nums">
-              {total > 0 ? Math.round((correct / total) * 100) : 0}%
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">正确率</p>
-          </Card>
-          <Card className="bg-card/90 p-4 text-center">
-            <p className="font-mono text-3xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              {correct}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">答对</p>
-          </Card>
-          <Card className="bg-card/90 p-4 text-center">
-            <p className="font-mono text-3xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">
-              {total - correct}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">答错</p>
-          </Card>
-        </div>
-        <p className="font-mono text-xs text-muted-foreground">
-          用时约 {minutes} 分钟 · {session.title}
-        </p>
-        {wrongQids.length > 0 && (
-          <Card className="w-full max-w-lg bg-card/90 p-5">
-            <p className="mb-3 font-mono text-xs font-semibold text-rose-600 dark:text-rose-400">
-              错题已自动加入错题本：
-            </p>
-            <ul className="space-y-1.5">
-              {wrongQids.slice(0, 6).map((qid) => {
-                const q = ALL_MAP.get(qid)
-                if (!q) return null
-                return (
-                  <li key={qid} className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
-                    <span className="font-mono">{qid}</span>
-                    <span className="truncate">{q.topic}</span>
-                    <YearBadge year={q.year} origin={q.origin} />
-                  </li>
-                )
-              })}
-            </ul>
-          </Card>
-        )}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <Button className="gap-2" onClick={buildSession}>
-            <RefreshCw className="h-4 w-4" />
-            再来一组
-          </Button>
-          {wrongQids.length > 0 && (
-            <Button
-              variant="outline"
-              className="gap-2"
-              onClick={() =>
-                startPractice({
-                  qids: wrongQids,
-                  title: '本组错题重练',
-                })
-              }
-            >
-              <Target className="h-4 w-4" />
-              只练错题
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => setSession(null)}>
-            返回配置
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
   /* ---------------- 作答页 ---------------- */
   const answeredCount = Object.keys(answers).length
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="font-mono text-xs text-primary">$ practice --run</p>
+          <p className="font-mono text-xs text-primary">$ practice --run · 进度自动云端保存，刷新不丢</p>
           <h1 className="text-lg font-bold">{session.title}</h1>
         </div>
         <span className="font-mono text-sm text-muted-foreground tabular-nums">
@@ -426,9 +475,17 @@ export function PracticeView() {
               )}
             </span>
           </div>
-          {/* data-option 标记供键盘模拟点击 */}
+          {/* data-option 标记供键盘模拟点击；已作答的题在刷新或回看时原样展示选择与解析 */}
           <div data-option-root>
-            <QuestionBody q={current} onAnswered={recordAnswer} />
+            {answeredCurrent ? (
+              <QuestionBody
+                q={current}
+                mode="review"
+                reviewSelected={selectedMap[current.id]}
+              />
+            ) : (
+              <QuestionBody q={current} onAnswered={recordAnswer} />
+            )}
           </div>
         </Card>
       )}
@@ -464,7 +521,7 @@ export function PracticeView() {
           <button
             key={qid}
             type="button"
-            onClick={() => setIdx(i)}
+            onClick={() => jumpTo(i)}
             aria-label={`第 ${i + 1} 题`}
             className={cn(
               'h-2.5 w-2.5 rounded-full border outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring',
@@ -480,7 +537,10 @@ export function PracticeView() {
         variant="ghost"
         size="sm"
         className="mx-auto gap-1 font-mono text-xs text-muted-foreground"
-        onClick={() => setSession(null)}
+        onClick={() => {
+          setSummary(null)
+          setActivePractice(null)
+        }}
       >
         <ArrowRight className="h-3.5 w-3.5" />
         放弃本组

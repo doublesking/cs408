@@ -20,8 +20,8 @@ interface QuestionBodyProps {
   mode?: 'practice' | 'review'
   /** 复盘模式：用户当时的选择 */
   reviewSelected?: string
-  /** 练习模式下作答完成后的回调 */
-  onAnswered?: (result: 'correct' | 'wrong') => void
+  /** 练习模式下作答完成后的回调（第 2 个参数为单选题所选字母） */
+  onAnswered?: (result: 'correct' | 'wrong', chosen?: string) => void
   /** 外部受控选择（键盘操作时由父组件传入），单选题 */
   externalSelected?: string
 }
@@ -86,7 +86,7 @@ export function QuestionBody({
     setSelected(letter)
     const result = letter === q.answer ? 'correct' : 'wrong'
     submitAnswer(q.id, result)
-    onAnswered?.(result)
+    onAnswered?.(result, letter)
   }
 
   const correctLetter = q.type === 'single' ? q.answer : undefined
