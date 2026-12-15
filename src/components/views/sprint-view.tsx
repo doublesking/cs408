@@ -2,11 +2,14 @@
 
 import * as React from 'react'
 import {
+  Activity,
   BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Circle,
+  Clock,
+  ExternalLink,
   Eye,
   EyeOff,
   Flame,
@@ -25,7 +28,7 @@ import { NOTE_CATEGORIES, chapterQuestions } from '@/data/notes'
 import type { NoteChapter } from '@/data/notes/types'
 import { SUBJECTS } from '@/data/types'
 import type { SubjectCode, Question } from '@/data/types'
-import { useProgress, useUI, isWrongEntry } from '@/lib/store'
+import { useProgress, useUI, isWrongEntry, isInReviewQueue, isReviewDue } from '@/lib/store'
 import type { QRecord } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -164,6 +167,58 @@ export function SprintView() {
     [records],
   )
 
+  const reviewQueueQids = React.useMemo(
+    () =>
+      Object.entries(records)
+        .filter(([, r]) => isInReviewQueue(r))
+        .sort((a, b) => (a[1].reviewDueAt ?? 0) - (b[1].reviewDueAt ?? 0))
+        .map(([qid]) => qid),
+    [records],
+  )
+
+  const reviewDueQids = React.useMemo(
+    () => reviewQueueQids.filter((qid) => isReviewDue(records[qid])),
+    [reviewQueueQids, records],
+  )
+
+  // 四科实时诊断（红/黄/绿灯）
+  const subjectDiagnosis = React.useMemo(
+    () =>
+      CORE_SUBJECTS.map((code) => {
+        let a = 0
+        let c = 0
+        Object.entries(records).forEach(([qid, r]) => {
+          if (ALL_MAP.get(qid)?.subject !== code) return
+          a += r.correct + r.wrong
+          c += r.correct
+        })
+        const acc = a > 0 ? Math.round((c / a) * 100) : null
+        return { code, answered: a, acc }
+      }),
+    [records],
+  )
+
+  // 20 题 10 分钟四科摸底诊断（DS 6 / CO 6 / OS 5 / CN 3，近 10 年单选优先未做）
+  const startDiagnostic20 = () => {
+    const quota: Record<SubjectCode, number> = { ds: 6, co: 6, os: 5, cn: 3 }
+    const picked: string[] = []
+    for (const code of CORE_SUBJECTS) {
+      const pool = QUESTIONS.filter(
+        (q) => q.subject === code && q.type === 'single' && q.year >= 2017,
+      )
+      const unanswered = pool.filter((q) => !records[q.id])
+      const source = unanswered.length >= quota[code] ? unanswered : pool
+      const shuffled = [...source].sort(() => Math.random() - 0.5).slice(0, quota[code])
+      picked.push(...shuffled.map((q) => q.id))
+    }
+    if (picked.length > 0) {
+      startPractice({
+        qids: picked,
+        title: '20 题 10 分钟四科极速摸底诊断',
+      })
+    }
+  }
+
   const activeCategory = React.useMemo(() => {
     if (currentDay.subject) {
       return NOTE_CATEGORIES.find((c) => c.id === currentDay.subject)
@@ -204,21 +259,69 @@ export function SprintView() {
               记知识点（挖空主动回忆）与刷近 10 年真题同屏闭环，每过一章立刻刷题固化，晚上错题清零。
             </p>
           </div>
-          <Button
-            type="button"
-            variant={cloze ? 'default' : 'outline'}
-            size="sm"
-            className="gap-1.5 font-mono text-xs"
-            onClick={() => setCloze((v) => !v)}
-          >
-            {cloze ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            背诵挖空：{cloze ? '已开启' : '已关闭'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="https://lucent-kheer-af0ac0.netlify.app"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-primary" />
+              Struct-Viz 动画演练
+            </a>
+            <Button
+              type="button"
+              variant={cloze ? 'default' : 'outline'}
+              size="sm"
+              className="gap-1.5 font-mono text-xs"
+              onClick={() => setCloze((v) => !v)}
+            >
+              {cloze ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              背诵挖空：{cloze ? '已开启' : '已关闭'}
+            </Button>
+          </div>
         </div>
       </header>
 
+      {/* ============ 20 题摸底诊断 + 四科红绿灯 ============ */}
+      <Card className="border-amber-500/30 bg-amber-500/[0.04] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">
+              <Activity className="h-3.5 w-3.5" />
+              摸底诊断 · 四科实时战力红绿灯
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {subjectDiagnosis.map(({ code, answered, acc }) => (
+                <span
+                  key={code}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px]',
+                    acc === null
+                      ? 'border-border bg-card text-muted-foreground'
+                      : acc >= 75
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : acc >= 55
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300',
+                  )}
+                >
+                  {SUBJECTS[code].name}
+                  <b>{acc !== null ? `${acc}%` : '未测'}</b>
+                  {answered > 0 && <span className="opacity-70">({answered}题)</span>}
+                </span>
+              ))}
+            </div>
+          </div>
+          <Button size="sm" variant="outline" className="gap-1.5 font-semibold" onClick={startDiagnostic20}>
+            <Activity className="h-3.5 w-3.5 text-amber-500" />
+            开始 20 题极速摸底
+          </Button>
+        </div>
+      </Card>
+
       {/* ============ 冲刺总进度条 ============ */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="bg-card/90 p-4">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>四科章节打卡</span>
@@ -263,6 +366,34 @@ export function SprintView() {
           >
             <RefreshCw className="h-3.5 w-3.5" />
             清错题
+          </Button>
+        </Card>
+
+        <Card className="flex items-center justify-between gap-3 bg-card/90 p-4">
+          <div>
+            <p className="text-xs text-muted-foreground">二段回炉复查</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+              {reviewDueQids.length}
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                /{reviewQueueQids.length}
+              </span>
+            </p>
+            <p className="text-[11px] text-muted-foreground">错题重对 4h 后再对毕业</p>
+          </div>
+          <Button
+            size="sm"
+            variant={reviewDueQids.length > 0 ? 'default' : 'outline'}
+            disabled={reviewQueueQids.length === 0}
+            className="gap-1.5 shrink-0"
+            onClick={() =>
+              startPractice({
+                qids: (reviewDueQids.length > 0 ? reviewDueQids : reviewQueueQids).slice(0, 20),
+                title: '二段回炉复查 · 巩固毕业',
+              })
+            }
+          >
+            <Clock className="h-3.5 w-3.5" />
+            回炉刷
           </Button>
         </Card>
       </div>

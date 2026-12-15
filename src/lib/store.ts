@@ -13,6 +13,10 @@ export interface QRecord {
   /** 最近一次结果：单选对错 / 综合题自评 */
   lastResult: 'correct' | 'wrong' | 'mastered' | 'unmastered'
   lastAt: number
+  /** 连续答对次数（用于冲刺二段复现：错题需连续答对 2 次才彻底毕业） */
+  streak?: number
+  /** 下次到期回炉复查时间戳（0 或未设表示已毕业/无需复查） */
+  reviewDueAt?: number
 }
 
 export interface ExamRecord {
@@ -50,11 +54,19 @@ interface ProgressState {
   learnedChapters: Record<string, number>
   submitAnswer: (qid: string, result: 'correct' | 'wrong') => void
   markApplication: (qid: string, mastered: boolean) => void
+  markGraduated: (qid: string) => void
   addExam: (rec: Omit<ExamRecord, 'id' | 'ts'> & { id?: string }) => void
   updateExam: (id: string, patch: Partial<ExamRecord>) => void
   toggleFavorite: (qid: string) => void
   setNote: (qid: string, note: string) => void
   toggleChapterLearned: (chapterId: string) => void
+  importProgress: (data: {
+    records?: Record<string, QRecord>
+    daily?: Record<string, number>
+    exams?: ExamRecord[]
+    favorites?: Record<string, FavEntry>
+    learnedChapters?: Record<string, number>
+  }) => void
   resetAll: () => void
 }
 
@@ -75,13 +87,30 @@ export const useProgress = create<ProgressState>()(
       learnedChapters: {},
       submitAnswer: (qid, result) =>
         set((s) => {
+          const now = Date.now()
           const prev = s.records[qid]
+          const hadWrong = (prev?.wrong ?? 0) > 0
+          let nextStreak = 0
+          let nextDue = 0
+          if (result === 'wrong') {
+            nextStreak = 0
+            nextDue = now
+          } else if (hadWrong && (prev?.streak ?? 0) < 1) {
+            // 错题首次重练答对：4 小时后回炉复查一次，防假性掌握
+            nextStreak = 1
+            nextDue = now + 4 * 60 * 60 * 1000
+          } else {
+            nextStreak = (prev?.streak ?? 0) + 1
+            nextDue = 0
+          }
           const rec: QRecord = {
             attempts: (prev?.attempts ?? 0) + 1,
             correct: (prev?.correct ?? 0) + (result === 'correct' ? 1 : 0),
             wrong: (prev?.wrong ?? 0) + (result === 'wrong' ? 1 : 0),
             lastResult: result,
-            lastAt: Date.now(),
+            lastAt: now,
+            streak: nextStreak,
+            reviewDueAt: nextDue,
           }
           const key = todayKey()
           return {
@@ -91,18 +120,53 @@ export const useProgress = create<ProgressState>()(
         }),
       markApplication: (qid, mastered) =>
         set((s) => {
+          const now = Date.now()
           const prev = s.records[qid]
+          const hadWrong = (prev?.wrong ?? 0) > 0
+          let nextStreak = 0
+          let nextDue = 0
+          if (!mastered) {
+            nextStreak = 0
+            nextDue = now
+          } else if (hadWrong && (prev?.streak ?? 0) < 1) {
+            nextStreak = 1
+            nextDue = now + 4 * 60 * 60 * 1000
+          } else {
+            nextStreak = (prev?.streak ?? 0) + 1
+            nextDue = 0
+          }
           const rec: QRecord = {
             attempts: (prev?.attempts ?? 0) + 1,
             correct: (prev?.correct ?? 0) + (mastered ? 1 : 0),
             wrong: (prev?.wrong ?? 0) + (mastered ? 0 : 1),
             lastResult: mastered ? 'mastered' : 'unmastered',
-            lastAt: Date.now(),
+            lastAt: now,
+            streak: nextStreak,
+            reviewDueAt: nextDue,
           }
           const key = todayKey()
           return {
             records: { ...s.records, [qid]: rec },
             daily: { ...s.daily, [key]: (s.daily[key] ?? 0) + 1 },
+          }
+        }),
+      markGraduated: (qid) =>
+        set((s) => {
+          const prev = s.records[qid]
+          if (!prev) return s
+          return {
+            records: {
+              ...s.records,
+              [qid]: {
+                ...prev,
+                correct: prev.correct + 1,
+                attempts: prev.attempts + 1,
+                lastResult: prev.lastResult === 'unmastered' ? 'mastered' : 'correct',
+                lastAt: Date.now(),
+                streak: 2,
+                reviewDueAt: 0,
+              },
+            },
           }
         }),
       addExam: (rec) =>
@@ -146,6 +210,16 @@ export const useProgress = create<ProgressState>()(
             },
           }
         }),
+      importProgress: (data) =>
+        set((s) => ({
+          records: data.records ? { ...s.records, ...data.records } : s.records,
+          daily: data.daily ? { ...s.daily, ...data.daily } : s.daily,
+          exams: data.exams ? [...s.exams, ...data.exams].slice(-50) : s.exams,
+          favorites: data.favorites ? { ...s.favorites, ...data.favorites } : s.favorites,
+          learnedChapters: data.learnedChapters
+            ? { ...s.learnedChapters, ...data.learnedChapters }
+            : s.learnedChapters,
+        })),
       resetAll: () => set({ records: {}, daily: {}, exams: [], favorites: {}, learnedChapters: {} }),
     }),
     {
@@ -248,6 +322,18 @@ export function isWrongEntry(rec: QRecord | undefined): boolean {
     (rec.lastResult === 'wrong' || rec.lastResult === 'unmastered') &&
     rec.wrong > 0
   )
+}
+
+/** 错题已重练答对 1 次，处于二段回炉确认池（含已到期与等待冷却） */
+export function isInReviewQueue(rec: QRecord | undefined): boolean {
+  if (!rec || isWrongEntry(rec)) return false
+  return rec.wrong > 0 && (rec.reviewDueAt ?? 0) > 0
+}
+
+/** 二段回炉池中已到期（间隔 ≥ 4 小时），应立刻复查确认 */
+export function isReviewDue(rec: QRecord | undefined, now = Date.now()): boolean {
+  if (!isInReviewQueue(rec)) return false
+  return (rec?.reviewDueAt ?? 0) <= now
 }
 
 /** 是否已收藏（多视图复用） */

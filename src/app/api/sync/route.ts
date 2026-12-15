@@ -21,6 +21,8 @@ const QRecord = z.object({
   wrong: z.number().int().nonnegative(),
   lastResult: z.enum(['correct', 'wrong', 'mastered', 'unmastered']),
   lastAt: z.number(),
+  streak: z.number().int().nonnegative().optional(),
+  reviewDueAt: z.number().nonnegative().optional(),
 })
 
 const ExamRecord = z.object({

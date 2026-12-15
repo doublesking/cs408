@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { BookOpen, BookX, Flame, Github, Menu, Play, Terminal, Timer } from 'lucide-react'
+import { BookOpen, BookX, Flame, Github, Menu, Play, Search, Terminal, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -13,6 +13,7 @@ import {
 import { ReadingProgress } from '@/components/reading-progress'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { AuthMenu } from '@/components/auth-menu'
+import { CommandSearch } from '@/components/command-search'
 import { useSyncBridge } from '@/lib/use-auth'
 import { HomeView } from '@/components/views/home-view'
 import { SprintView } from '@/components/views/sprint-view'
@@ -68,6 +69,7 @@ export function AppShell() {
   const view = useUI((s) => s.view)
   const setView = useUI((s) => s.setView)
   const [menuOpen, setMenuOpen] = React.useState(false)
+  const [searchOpen, setSearchOpen] = React.useState(false)
 
   // 账号初始化 + 云同步桥（登录状态下进度变化防抖推送）
   useSyncBridge()
@@ -145,9 +147,21 @@ export function AppShell() {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSearchOpen(true)}
+              aria-label="全局秒搜 (Cmd+K)"
+              className="h-8 gap-1.5 px-2.5 font-mono text-xs text-muted-foreground"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">秒搜</span>
+              <kbd className="hidden rounded bg-muted px-1 py-0.5 text-[10px] sm:inline">⌘K</kbd>
+            </Button>
             <AuthMenu />
             <a
-              href="https://github.com/43aquarius/cs408"
+              href="https://github.com/doublesking/cs408"
               target="_blank"
               rel="noreferrer"
               aria-label="GitHub 仓库"
@@ -251,6 +265,7 @@ export function AppShell() {
           </p>
         </div>
       </footer>
+      <CommandSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </div>
   )
 }

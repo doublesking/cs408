@@ -36,7 +36,19 @@ docker compose up -d --build
 
 开启 HTTPS 后，可在 `.env` 中将 `COOKIE_SECURE=true` 并执行 `docker compose up -d` 重载。
 
-## 4. 常用维护命令
+## 4. 可选：开启站内 AI 追问讲题
+
+每道题解析下方默认提供零配置的 **「复制给 AI 追问」** 按钮；如果希望直接在站内一键追问错因，只需在 `.env` 中配置任意 OpenAI 兼容接口（例如 DeepSeek / OpenAI / 硅基流动等）：
+
+```env
+AI_BASE_URL=https://api.deepseek.com/v1
+AI_API_KEY=你的API_Key
+AI_MODEL=deepseek-chat
+```
+
+保存后执行 `docker compose up -d` 重载即可（Key 仅保存在服务端环境变量，不暴露到前端）。
+
+## 5. 常用维护命令
 
 ```bash
 # 查看日志

@@ -10,6 +10,7 @@ import type { Question } from '@/data/types'
 import { VisualPlayer } from '@/components/visuals/visual-player'
 import { SolutionTemplate } from '@/components/solution-template'
 import { QuestionFavNote } from '@/components/fav-note'
+import { QuestionAiHelper } from '@/components/question-ai-helper'
 import { useProgress } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -276,9 +277,12 @@ export function QuestionBody({
         </div>
       )}
 
-      {/* 收藏 + 备注（作答后 / 复盘模式 / 综合题 / 曾做过均展示） */}
+      {/* 收藏 + 备注 + AI 追问（作答后 / 复盘模式 / 综合题 / 曾做过均展示） */}
       {(answered || mode === 'review' || q.type === 'application' || hasRecord) && (
-        <QuestionFavNote qid={q.id} />
+        <div className="flex flex-col gap-3">
+          <QuestionAiHelper q={q} userSelected={current} />
+          <QuestionFavNote qid={q.id} />
+        </div>
       )}
     </div>
   )

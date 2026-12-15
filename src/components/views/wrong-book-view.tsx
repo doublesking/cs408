@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { BookX, Eraser, RefreshCw, Target } from 'lucide-react'
+import { BookX, Clock, Eraser, RefreshCw, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { QuestionBody } from '@/components/question-body'
@@ -9,7 +9,7 @@ import { DifficultyBadge, SourceBadge, SubjectBadge, TopicBadge, YearBadge } fro
 import { getQuestion, ALL_MAP } from '@/data'
 import { SUBJECTS, SUBJECT_ORDER } from '@/data/types'
 import type { SubjectCode } from '@/data/types'
-import { useProgress, useUI, isWrongEntry } from '@/lib/store'
+import { useProgress, useUI, isWrongEntry, isInReviewQueue, isReviewDue } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 export function WrongBookView() {
@@ -26,12 +26,22 @@ export function WrongBookView() {
     [records],
   )
 
+  const reviewQids = React.useMemo(
+    () =>
+      Object.entries(records)
+        .filter(([, r]) => isInReviewQueue(r))
+        .sort((a, b) => (a[1].reviewDueAt ?? 0) - (b[1].reviewDueAt ?? 0))
+        .map(([qid]) => qid),
+    [records],
+  )
+  const dueCount = reviewQids.filter((qid) => isReviewDue(records[qid])).length
+
   const bySubject = SUBJECT_ORDER.map((code) => ({
     code,
     items: wrongQids.filter((qid) => ALL_MAP.get(qid)?.subject === code),
   })).filter((g) => g.items.length > 0)
 
-  if (wrongQids.length === 0) {
+  if (wrongQids.length === 0 && reviewQids.length === 0) {
     return (
       <div className="flex flex-col items-center gap-5 py-16 text-center">
         <div className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed text-muted-foreground/50">
@@ -61,14 +71,50 @@ export function WrongBookView() {
           <p className="font-mono text-xs text-primary">$ cat ./wrong-book.txt</p>
           <h1 className="text-2xl font-bold">错题本</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            共 <b className="text-foreground tabular-nums">{wrongQids.length}</b> 道待巩固 · 重练答对后自动移出
+            共 <b className="text-foreground tabular-nums">{wrongQids.length}</b> 道待攻克 · 重练答对 1 次进入 4 小时回炉池，再对 1 次彻底毕业
           </p>
         </div>
-        <Button className="gap-2 font-semibold" onClick={() => startPractice({ qids: wrongQids, title: '错题重练' })}>
-          <RefreshCw className="h-4 w-4" />
-          重练全部错题
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {reviewQids.length > 0 && (
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={() => startPractice({ qids: reviewQids, title: '二段回炉确认重练' })}
+            >
+              <Clock className="h-4 w-4 text-amber-500" />
+              回炉确认 ({dueCount > 0 ? `${dueCount} 到期 / ` : ''}{reviewQids.length})
+            </Button>
+          )}
+          {wrongQids.length > 0 && (
+            <Button className="gap-2 font-semibold" onClick={() => startPractice({ qids: wrongQids, title: '错题重练' })}>
+              <RefreshCw className="h-4 w-4" />
+              重练全部错题
+            </Button>
+          )}
+        </div>
       </header>
+
+      {reviewQids.length > 0 && (
+        <Card className="border-amber-500/30 bg-amber-500/[0.04] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">
+                ⏱ 二段回炉确认池（防假性掌握）
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                以下 {reviewQids.length} 题曾答错并刚重做对 1 次（其中 {dueCount} 题已满 4 小时到期），再答对 1 次即彻底毕业移出。
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => startPractice({ qids: reviewQids, title: '二段回炉确认' })}
+            >
+              立即回炉
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {bySubject.map(({ code, items }) => (
         <section key={code} aria-label={SUBJECTS[code].name}>
@@ -91,7 +137,7 @@ function WrongItem({ qid }: { qid: string }) {
   const q = getQuestion(qid)
   const rec = useProgress((s) => s.records[qid])
   const startPractice = useUI((s) => s.startPractice)
-  const submitAnswer = useProgress((s) => s.submitAnswer)
+  const markGraduated = useProgress((s) => s.markGraduated)
   const [open, setOpen] = React.useState(false)
   const [removed, setRemoved] = React.useState(false)
 
@@ -133,8 +179,8 @@ function WrongItem({ qid }: { qid: string }) {
           variant="ghost"
           className="h-7 gap-1 font-mono text-xs text-muted-foreground"
           onClick={() => {
-            // 标记已掌握：以“答对”覆盖最近结果
-            submitAnswer(qid, 'correct')
+            // 手动直接毕业移出错题本与回炉池
+            markGraduated(qid)
             setRemoved(true)
           }}
           title="手动移出错题本"

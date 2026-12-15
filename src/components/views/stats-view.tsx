@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { AlertTriangle, Flame, RotateCcw } from 'lucide-react'
+import { AlertTriangle, Download, Flame, RotateCcw, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
@@ -100,11 +100,56 @@ export function StatsView() {
   const records = useProgress((s) => s.records)
   const daily = useProgress((s) => s.daily)
   const exams = useProgress((s) => s.exams)
+  const favorites = useProgress((s) => s.favorites)
+  const learnedChapters = useProgress((s) => s.learnedChapters)
+  const importProgress = useProgress((s) => s.importProgress)
   const resetAll = useProgress((s) => s.resetAll)
   const startPractice = useUI((s) => s.startPractice)
   const authed = useAuth((s) => s.user !== null)
   const ready = useAuth((s) => s.ready)
   const mounted = useMounted()
+  const [backupMsg, setBackupMsg] = React.useState<string | null>(null)
+  const fileRef = React.useRef<HTMLInputElement>(null)
+
+  const handleExportJson = () => {
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      records,
+      daily,
+      exams,
+      favorites,
+      learnedChapters,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `408lab-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    setBackupMsg('已导出学习数据 JSON 备份')
+  }
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const parsed = JSON.parse(await file.text()) as Record<string, unknown>
+      if (!parsed || typeof parsed !== 'object') throw new Error('格式不正确')
+      importProgress({
+        records: (parsed.records as typeof records) ?? undefined,
+        daily: (parsed.daily as typeof daily) ?? undefined,
+        exams: Array.isArray(parsed.exams) ? (parsed.exams as typeof exams) : undefined,
+        favorites: (parsed.favorites as typeof favorites) ?? undefined,
+        learnedChapters: (parsed.learnedChapters as typeof learnedChapters) ?? undefined,
+      })
+      setBackupMsg('导入成功！已与当前记录合并。')
+    } catch {
+      setBackupMsg('导入失败：请确认选择的是 408Lab 导出的合法 JSON 文件。')
+    }
+  }
 
   const doneIds = mounted ? Object.keys(records) : []
   const done = doneIds.length
@@ -364,6 +409,39 @@ export function StatsView() {
           </div>
         )}
       </Card>
+
+      {/* 本地备份导出/导入 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card/90 p-4">
+        <div>
+          <p className="text-sm font-semibold">学习进度 JSON 备份与恢复</p>
+          <p className="text-xs text-muted-foreground">
+            一键导出全部做题记录、错题回炉状态、收藏备注与章节打卡；换设备或迁移服务器随时导入合并。
+          </p>
+          {backupMsg && <p className="mt-1 font-mono text-xs text-primary">{backupMsg}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={handleImportJson}
+          />
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExportJson}>
+            <Download className="h-3.5 w-3.5" />
+            导出 JSON
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => fileRef.current?.click()}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            导入恢复
+          </Button>
+        </div>
+      </div>
 
       {/* 危险区 */}
       <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/5 p-4">

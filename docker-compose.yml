@@ -15,6 +15,10 @@ services:
       DATABASE_URL: file:/app/data/408lab.db
       # 若前面套了 HTTPS 反向代理（Nginx / Caddy），建议改为 true
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 可选：配置任意 OpenAI 兼容接口即可在题目解析下方直接开启站内 AI 追问（不配则仅展示「一键复制给 AI 追问」）
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
     volumes:
       - ./data:/app/data
     healthcheck:

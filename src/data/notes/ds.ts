@@ -1406,5 +1406,120 @@ export const ds: NoteCategory = {
         },
       ],
     },
+    {
+      id: 'ds-supplement',
+      title: '新大纲与高频冲刺补强：红黑树、排序总表与 41 题满分代码',
+      brief: '补齐红黑树 8 字口诀与插入调整、八大排序全维度决战总表、最佳归并树补虚段及 5 套 41 题历年真题满分代码。',
+      minutes: 15,
+      tags: ['新大纲', '必背', '41题'],
+      topicKeywords: ['红黑树', '平衡二叉树', '排序', '外部排序', '主元素', 'WPL'],
+      blocks: [
+        { kind: 'h', text: '红黑树（Red-Black Tree）高频必考专题' },
+        {
+          kind: 'callout',
+          tone: 'key',
+          title: '8 字口诀背死红黑树定义',
+          text: '**左根右**（本身是 BST）、**根叶黑**（根结点和外部叶结点 NIL 必为黑）、**不红红**（不存在相邻红结点）、**黑路同**（任一结点到其后代叶结点的简单路径上**黑结点数相同**，即黑高 bh）。',
+        },
+        {
+          kind: 'list',
+          items: [
+            '**高度与规模定理**：根到叶最长路径 ≤ 2 × 最短路径；含 n 个内部结点的红黑树高度 **h ≤ 2log₂(n+1)**；黑高为 h_b 时内部结点数最少 **2^(h_b) − 1**、最多 **2^(2h_b) − 1**。',
+            '**插入口诀**：新结点一律**染红**（若是空树根直接改黑）；父黑直接结束；父红看叔——**红叔**：**叔父爷变色，爷变新结点继续上溯**；**黑叔（含 NIL）**：按 LL/RR/LR/RL 旋转，再把**旋转后的新子树根与原爷变色**即结束。',
+            '**红黑树 vs AVL**：AVL 严格平衡（|BF|≤1），查多改少最优；红黑树删除最多仅 **3 次旋转**（插入最多 2 次），**插入/删除频繁**场景胜出（std::map / Linux CFS）。',
+          ],
+        },
+        { kind: 'h', text: '八大内部排序全维度决战总表' },
+        {
+          kind: 'table',
+          head: ['算法', '平均时间', '最坏时间', '辅助空间', '稳定性', '每趟必归位', '适用链表'],
+          rows: [
+            ['直接插入', 'O(n²)', 'O(n²)', 'O(1)', '**稳定**', '否', '是'],
+            ['折半插入', 'O(n²)', 'O(n²)', 'O(1)', '**稳定**', '否', '否'],
+            ['希尔排序', 'O(n^1.3)', 'O(n²)', 'O(1)', '不稳定', '否', '否'],
+            ['冒泡排序', 'O(n²)', 'O(n²)', 'O(1)', '**稳定**', '**是**', '是'],
+            ['快速排序', 'O(nlogn)', 'O(n²)', 'O(logn)~O(n)', '不稳定', '**是**', '不推荐'],
+            ['简单选择', 'O(n²)', 'O(n²)', 'O(1)', '不稳定', '**是**', '是'],
+            ['堆排序', 'O(nlogn)', 'O(nlogn)', 'O(1)', '不稳定', '**是**', '否'],
+            ['二路归并', 'O(nlogn)', 'O(nlogn)', 'O(n)', '**稳定**', '否', '**是(O(1)空间)**'],
+            ['基数排序', 'O(d(n+r))', 'O(d(n+r))', 'O(r)', '**稳定**', '否', '**是**'],
+          ],
+        },
+        {
+          kind: 'callout',
+          tone: 'key',
+          title: '排序三大秒杀口诀',
+          text: '**不稳定四兄弟**：**快些选堆**（快排、希尔、简单选择、堆排序）；**比较次数与初态无关三兄弟**：**选堆归**（外加折半插入比较次数也无关）；**每趟必有元素归位四兄弟**：**冒快选堆**。',
+        },
+        { kind: 'h', text: '外部排序：置换-选择与最佳归并树补虚段' },
+        {
+          kind: 'list',
+          items: [
+            '**置换-选择排序**：工作区容量为 w 时生成**不等长**初始归并段，平均段长达 **2w**；每次输出工作区中 **≥ MINIMAX 的最小元素**。',
+            '**最佳 k 路归并树补虚段公式**：算余数 **u = (n₀ − 1) mod (k − 1)**；若 u ≠ 0，必须补 **k − 1 − u 个权值为 0 的虚段**，且虚段必放最底层参与首次合并。',
+          ],
+        },
+        { kind: 'h', text: '41 题历年真题高频满分代码模板（2010–2022 精选）' },
+        {
+          kind: 'code',
+          lang: 'c',
+          title: '模板八/九：数组循环左移三次逆置（2010）+ 摩尔投票找主元素（2013）',
+          text: `// 1. 数组循环左移 p 位（O(n) / O(1)）
+void Reverse(int R[], int from, int to) {
+    for (int i = 0; i < (to - from + 1) / 2; i++) {
+        int t = R[from + i]; R[from + i] = R[to - i]; R[to - i] = t;
+    }
+}
+void Converse(int R[], int n, int p) {
+    Reverse(R, 0, p - 1); Reverse(R, p, n - 1); Reverse(R, 0, n - 1);
+}
+
+// 2. 摩尔投票寻找主元素（O(n) / O(1)）
+int Majority(int A[], int n) {
+    int c = A[0], cnt = 1;
+    for (int i = 1; i < n; i++) {
+        if (A[i] == c) cnt++;
+        else if (cnt > 0) cnt--;
+        else { c = A[i]; cnt = 1; }
+    }
+    cnt = 0;
+    for (int i = 0; i < n; i++) if (A[i] == c) cnt++;
+    return cnt > n / 2 ? c : -1;
+}`,
+        },
+        {
+          kind: 'code',
+          lang: 'c',
+          title: '模板十/十一/十二：最小未出现正整数（2018）+ 三元组最小距离（2020）+ WPL/判 BST',
+          text: `// 3. 未出现最小正整数（标记数组 O(n) / O(n)）
+int findMissMin(int A[], int n) {
+    int *B = (int *)calloc(n, sizeof(int));
+    for (int i = 0; i < n; i++) if (A[i] > 0 && A[i] <= n) B[A[i] - 1] = 1;
+    int i = 0; while (i < n && B[i] == 1) i++;
+    free(B); return i + 1;
+}
+
+// 4. 三元组最小距离（三指针推进最小者 O(n1+n2+n3) / O(1)）
+int findMinOfTrip(int A[], int n, int B[], int m, int C[], int p) {
+    int i = 0, j = 0, k = 0, Dmin = 0x7fffffff;
+    while (i < n && j < m && k < p && Dmin > 0) {
+        int d = abs(A[i] - B[j]) + abs(B[j] - C[k]) + abs(C[k] - A[i]);
+        if (d < Dmin) Dmin = d;
+        if (A[i] <= B[j] && A[i] <= C[k]) i++;
+        else if (B[j] <= A[i] && B[j] <= C[k]) j++;
+        else k++;
+    }
+    return Dmin;
+}
+
+// 5. 先序求 WPL + 中序判 BST
+int wpl(BiTree T, int d) {
+    if (!T) return 0;
+    if (!T->lchild && !T->rchild) return d * T->weight;
+    return wpl(T->lchild, d + 1) + wpl(T->rchild, d + 1);
+}`,
+        },
+      ],
+    },
   ],
 }
