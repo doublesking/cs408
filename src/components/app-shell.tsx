@@ -109,11 +109,11 @@ export function AppShell() {
 
       {/* ================= 页头 ================= */}
       <header className="sticky top-0 z-50 border-b bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4">
+        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-2 px-4">
           <button
             type="button"
             onClick={() => go('home')}
-            className="flex items-center gap-2 font-mono text-sm font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-sm font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="回到首页"
           >
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -125,7 +125,7 @@ export function AppShell() {
           </button>
 
           {/* 桌面导航 */}
-          <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="主导航">
+          <nav className="ml-2 hidden items-center gap-0.5 lg:flex" aria-label="主导航">
             {NAV.map((n) => (
               <button
                 key={n.id}
@@ -133,9 +133,9 @@ export function AppShell() {
                 onClick={() => go(n.id)}
                 aria-current={view === n.id ? 'page' : undefined}
                 className={cn(
-                  'rounded-md px-2.5 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                  'shrink-0 whitespace-nowrap rounded-md px-2 py-1.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                   view === n.id
-                    ? 'font-medium text-foreground after:absolute'
+                    ? 'font-medium text-foreground'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -175,7 +175,7 @@ export function AppShell() {
             {/* 移动端菜单 */}
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger asChild>
-                <Button variant="outline" size="icon" className="md:hidden" aria-label="打开菜单">
+                <Button variant="outline" size="icon" className="lg:hidden" aria-label="打开菜单">
                   <Menu className="h-4 w-4" />
                 </Button>
               </SheetTrigger>

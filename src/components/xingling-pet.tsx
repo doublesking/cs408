@@ -6,7 +6,9 @@ import {
   Check,
   Copy,
   Loader2,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -113,6 +115,13 @@ export function XinglingPet() {
   const [hovering, setHovering] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
   const [lookIndex, setLookIndex] = React.useState<number | null>(null)
+  const [wide, setWide] = React.useState(false)
+  const [panelWidth, setPanelWidth] = React.useState<number | null>(null)
+  const resizeRef = React.useRef<{ active: boolean; startX: number; startW: number }>({
+    active: false,
+    startX: 0,
+    startW: 520,
+  })
 
   // 拖拽偏移量（相对默认右下角位置）
   const [offset, setOffset] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 })
@@ -352,20 +361,55 @@ export function XinglingPet() {
     }
   }
 
+  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    const curW = panelWidth ?? (wide ? 720 : 520)
+    resizeRef.current = { active: true, startX: e.clientX, startW: curW }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeRef.current.active) return
+    const dx = resizeRef.current.startX - e.clientX
+    const maxW = Math.min(920, window.innerWidth - 48)
+    const nextW = Math.max(380, Math.min(maxW, resizeRef.current.startW + dx))
+    setPanelWidth(nextW)
+  }
+
+  const onResizeEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeRef.current.active) return
+    resizeRef.current.active = false
+    e.currentTarget.releasePointerCapture(e.pointerId)
+  }
+
+  const desktopWidth = panelWidth ?? (wide ? 720 : 520)
+
   return (
     <>
-      {/* ============ 星玲悬浮对话面板 ============ */}
+      {/* ============ 星玲悬浮对话面板（桌面端右侧通高可调宽，手机端 82vh 大屏） ============ */}
       {petOpen && (
         <aside
           aria-label="星玲 408 AI 助教"
-          className="fixed inset-x-3 bottom-16 z-50 flex max-h-[72vh] flex-col overflow-hidden rounded-2xl border border-primary/35 bg-background/95 shadow-2xl backdrop-blur-md md:inset-x-auto md:bottom-28 md:right-6 md:h-[540px] md:w-[400px]"
+          style={{ '--pet-w': `${desktopWidth}px` } as React.CSSProperties}
+          className="fixed inset-x-2 bottom-16 z-50 flex h-[82vh] flex-col overflow-hidden rounded-2xl border border-primary/35 bg-background/95 shadow-2xl backdrop-blur-md md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:h-auto md:w-[var(--pet-w)] md:max-w-[calc(100vw-2rem)]"
         >
+          {/* 桌面端左边缘拖拽调宽手柄 */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖拽调整星玲对话框宽度"
+            title="按住左右拖拽调节宽度"
+            onPointerDown={onResizeStart}
+            onPointerMove={onResizeMove}
+            onPointerUp={onResizeEnd}
+            className="absolute inset-y-0 left-0 z-20 hidden w-2 cursor-ew-resize transition-colors hover:bg-primary/25 md:block"
+          />
+
           {/* 头部角色栏 */}
-          <div className="flex items-center gap-3 border-b bg-gradient-to-r from-violet-500/12 via-primary/8 to-transparent px-4 py-3">
+          <div className="flex items-center gap-3 border-b bg-gradient-to-r from-violet-500/12 via-primary/8 to-transparent px-4 py-2.5">
             <img
               src={headerPortrait}
               alt="星玲"
-              className="h-12 w-12 shrink-0 rounded-xl border border-primary/25 bg-card/80 object-contain p-0.5"
+              className="h-11 w-11 shrink-0 rounded-xl border border-primary/25 bg-card/80 object-contain p-0.5"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -387,6 +431,19 @@ export function XinglingPet() {
               </p>
             </div>
             <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="hidden h-7 w-7 text-muted-foreground md:inline-flex"
+                title={wide ? '恢复标准宽度' : '加宽阅读'}
+                onClick={() => {
+                  setPanelWidth(null)
+                  setWide((v) => !v)
+                }}
+              >
+                {wide ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </Button>
               {messages.length > 0 && (
                 <Button
                   type="button"
@@ -507,7 +564,7 @@ export function XinglingPet() {
                   )}
                   <div
                     className={cn(
-                      'max-w-[85%] rounded-2xl px-3 py-2 text-sm',
+                      'max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm',
                       m.role === 'user'
                         ? 'rounded-br-sm bg-primary text-primary-foreground'
                         : m.error
@@ -516,9 +573,9 @@ export function XinglingPet() {
                     )}
                   >
                     {m.role === 'assistant' ? (
-                      <RichText text={m.content} className="text-[13px] leading-6" />
+                      <RichText text={m.content} className="text-[14px] leading-6" />
                     ) : (
-                      <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{m.content}</p>
+                      <p className="whitespace-pre-wrap text-[14px] leading-relaxed">{m.content}</p>
                     )}
                   </div>
                 </div>
@@ -540,15 +597,15 @@ export function XinglingPet() {
             )}
           </div>
 
-          {/* 快捷提问胶囊 */}
-          <div className="flex flex-wrap gap-1.5 border-t bg-muted/20 px-3 py-2">
+          {/* 快捷提问胶囊（单行横向滚动，不抢正文阅读高度） */}
+          <div className="flex items-center gap-1.5 overflow-x-auto border-t bg-muted/20 px-3 py-1.5">
             {presets.map((p) => (
               <button
                 key={p}
                 type="button"
                 disabled={loading || aiEnabled === false}
                 onClick={() => void sendMessage(p)}
-                className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50"
+                className="shrink-0 whitespace-nowrap rounded-full border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50"
               >
                 {p}
               </button>
@@ -588,11 +645,12 @@ export function XinglingPet() {
         </aside>
       )}
 
-      {/* ============ 常驻右下角星玲桌宠本体（支持拖拽与 16 方向视线跟随） ============ */}
-      <div
-        style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
-        className="fixed bottom-16 right-3 z-50 flex flex-col items-end select-none md:bottom-5 md:right-5"
-      >
+      {/* ============ 常驻右下角星玲桌宠本体（展开大抽屉时自动让位，避免被面板遮挡） ============ */}
+      {!petOpen && (
+        <div
+          style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
+          className="fixed bottom-16 right-3 z-50 flex flex-col items-end select-none md:bottom-5 md:right-5"
+        >
         <button
           ref={petBtnRef}
           type="button"
@@ -644,10 +702,11 @@ export function XinglingPet() {
 
           {/* 脚下精致名牌 */}
           <span className="-mt-1 rounded-full border border-primary/30 bg-background/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground shadow-sm backdrop-blur">
-            星玲{petOpen ? ' · 聊天中' : ''}
+            星玲
           </span>
         </button>
-      </div>
+        </div>
+      )}
     </>
   )
 }
