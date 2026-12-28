@@ -14,6 +14,7 @@ globalThis.window = {
     removeItem: (k) => cache.delete(k),
   },
 }
+Object.defineProperty(globalThis, 'localStorage', { value: window.localStorage, configurable: true })
 globalThis.document = { visibilityState: 'visible' }
 let user = null
 let pause
