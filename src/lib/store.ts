@@ -85,6 +85,7 @@ const EMPTY_ACTIVE_SESSIONS: ActiveSessionsState = {
 }
 
 interface ProgressState {
+  pendingReset: boolean
   records: Record<string, QRecord>
   /** 'YYYY-MM-DD' -> 当日答题次数 */
   daily: Record<string, number>
@@ -126,6 +127,7 @@ function todayKey(): string {
 export const useProgress = create<ProgressState>()(
   persist(
     (set) => ({
+      pendingReset: false,
       records: {},
       daily: {},
       exams: [],
@@ -302,6 +304,8 @@ export const useProgress = create<ProgressState>()(
     }),
     {
       name: '408lab-progress-v1',
+      // 登录状态确定后再恢复对应的本地进度。
+      skipHydration: true,
     },
   ),
 )

@@ -15,7 +15,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { AuthMenu } from '@/components/auth-menu'
 import { CommandSearch } from '@/components/command-search'
 import { XinglingPet } from '@/components/xingling-pet'
-import { useSyncBridge } from '@/lib/use-auth'
+import { useAuth, useSyncBridge } from '@/lib/use-auth'
 import { HomeView } from '@/components/views/home-view'
 import { SprintView } from '@/components/views/sprint-view'
 import { QuestionsView } from '@/components/views/questions-view'
@@ -74,6 +74,8 @@ export function AppShell() {
 
   // 账号初始化 + 云同步桥（登录状态下进度变化防抖推送）
   useSyncBridge()
+  const ready = useAuth((s) => s.ready)
+  const owner = useAuth((s) => s.user?.id ?? 'guest')
 
   // hash <-> view 双向同步
   React.useEffect(() => {
@@ -98,13 +100,15 @@ export function AppShell() {
     }
   }, [view])
 
+  if (!ready) return <main aria-busy="true">正在加载学习进度…</main>
+
   const go = (v: ViewId) => {
     setView(v)
     setMenuOpen(false)
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div key={owner} className="flex min-h-screen flex-col">
       <ReadingProgress />
 
       {/* ================= 页头 ================= */}
