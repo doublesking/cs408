@@ -105,7 +105,7 @@ function AuthForm({
       </Button>
       {mode === 'register' && (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          注册后做题记录、错题本与模考成绩将云端保存，换设备登录自动同步；未登录时数据仍保留在本浏览器。
+          注册后做题记录、错题本与模考成绩将云端保存，换设备登录自动同步；游客记录仅保存在本机，不会自动合并。需要迁移时，可在统计页导出后登录导入。
         </p>
       )}
     </form>

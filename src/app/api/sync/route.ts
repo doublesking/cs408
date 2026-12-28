@@ -83,6 +83,7 @@ const EMPTY_ACTIVE_SESSIONS: z.infer<typeof ActiveSessions> = {
 }
 
 const Body = z.object({
+  ownerId: z.string().min(1),
   records: z.record(z.string(), QRecord),
   daily: z.record(z.string(), z.number()),
   exams: z.array(ExamRecord),
@@ -173,6 +174,10 @@ export async function POST(req: NextRequest) {
     const parsed = Body.safeParse(await req.json())
     if (!parsed.success) {
       return NextResponse.json({ error: '数据格式不合法' }, { status: 400 })
+    }
+    // 其他标签页可能已切换账号。只按服务端会话授权，拒绝来自旧页面的进度。
+    if (parsed.data.ownerId !== user.id) {
+      return NextResponse.json({ error: '账号已切换，请刷新页面' }, { status: 409 })
     }
     const { records, daily, exams, favorites, learnedChapters, activeSessions, force } = parsed.data
     const existing = await db.syncState.findUnique({ where: { userId: user.id } })

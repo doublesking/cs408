@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { create } from 'zustand'
-import { useProgress } from '@/lib/store'
+import { useProgress, useUI } from '@/lib/store'
 
 export interface AuthUser {
   id: string
@@ -30,11 +30,12 @@ interface AuthState {
   logout: () => Promise<void>
 }
 
-async function api<T>(url: string, body?: unknown): Promise<T> {
+async function api<T>(url: string, body?: unknown, keepalive = false): Promise<T> {
   if (OFFLINE_MODE) {
     throw new Error('离线单文件版不含后端服务，做题记录仍会保存在本地浏览器')
   }
   const res = await fetch(url, {
+    keepalive,
     method: body === undefined ? 'GET' : 'POST',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -44,181 +45,147 @@ async function api<T>(url: string, body?: unknown): Promise<T> {
   return data
 }
 
-export const useAuth = create<AuthState>((set, get) => ({
+// 每次切换身份都丢弃旧请求的回调和定时任务。Cookie 变化由服务端再校验一次。
+let generation = 0
+let applying = false
+let timer: ReturnType<typeof setTimeout> | null = null
+let syncing = false
+let queued = false
+
+function cancelTimer() {
+  if (timer) clearTimeout(timer)
+  timer = null
+}
+
+async function activate(user: AuthUser | null) {
+  const current = ++generation
+  cancelTimer()
+  syncing = queued = false
+  applying = true
+  try {
+    // v1 没有记录所属账号，保留在游客区，用户可自行导出、导入。
+    const name = user ? '408lab-progress-v1:user:' + user.id : '408lab-progress-v1'
+    const storage = useProgress.persist
+    if (storage) {
+      storage.setOptions({
+        name,
+        // 只从空白状态恢复，绝不继承上一个账号的字段。
+        merge: (saved) => ({ ...useProgress.getInitialState(), ...(saved ?? {}) }),
+      })
+      // Zustand 的 localStorage 适配器同步恢复。
+      void storage.rehydrate()
+      if (!storage.hasHydrated()) useProgress.setState(useProgress.getInitialState(), true)
+    } else {
+      useProgress.setState(useProgress.getInitialState(), true)
+    }
+    useUI.setState({ ...useUI.getInitialState(), view: useUI.getState().view }, true)
+    useAuth.setState({ user, ready: true, syncStatus: 'idle', lastSyncAt: 0 })
+  } finally {
+    applying = false
+  }
+  if (user) await sync(current)
+}
+
+export const useAuth = create<AuthState>(() => ({
   user: null,
   ready: false,
   syncStatus: 'idle',
   lastSyncAt: 0,
   init: async () => {
-    if (OFFLINE_MODE) {
-      set({ user: null, ready: true })
-      return
-    }
-    try {
-      const { user } = await api<{ user: AuthUser | null }>('/api/auth/me')
-      set({ user, ready: true })
-      if (user) await pullMerge()
-    } catch {
-      set({ ready: true })
-    }
+    if (OFFLINE_MODE) return activate(null)
+    const current = generation
+    const res = await api<{ user: AuthUser | null }>('/api/auth/me').catch(() => ({ user: null }))
+    if (current === generation) await activate(res.user)
   },
   login: async (email, password) => {
     const { user } = await api<{ user: AuthUser }>('/api/auth/login', { email, password })
-    set({ user, ready: true })
-    await pullMerge()
+    await activate(user)
   },
   register: async (email, name, password) => {
-    const { user } = await api<{ user: AuthUser }>('/api/auth/register', {
-      email,
-      name,
-      password,
-    })
-    set({ user, ready: true })
-    await pullMerge()
+    const { user } = await api<{ user: AuthUser }>('/api/auth/register', { email, name, password })
+    await activate(user)
   },
   logout: async () => {
-    try {
-      await api('/api/auth/logout', {})
-    } catch {
-      /* 忽略网络错误，本地退出 */
-    }
-    set({ user: null, syncStatus: 'idle', lastSyncAt: 0 })
+    await api('/api/auth/logout', {}).catch(() => undefined)
+    await activate(null)
   },
 }))
 
-/* ---------------- 云同步引擎 ---------------- */
+function snapshot() {
+  const { records, daily, exams, favorites, learnedChapters, activeSessions } = useProgress.getState()
+  return { records, daily, exams, favorites, learnedChapters, activeSessions }
+}
 
-/** 正在把云端合并结果写回本地时置 true，避免触发一次多余的回推 */
-let applying = false
-let timer: ReturnType<typeof setTimeout> | null = null
-let pushing = false
-let dirty = false
-
-async function pullMerge(): Promise<void> {
+// 登录合并、自动保存、清空和页面隐藏共用同一条队列，避免旧请求覆盖清空结果。
+async function sync(current: number, keepalive = false): Promise<void> {
   const { user } = useAuth.getState()
-  if (!user) return
+  if (!user || current !== generation || applying) return
+  if (syncing) {
+    queued = true
+    return
+  }
+  syncing = true
   useAuth.setState({ syncStatus: 'syncing' })
+  const before = useProgress.getState()
   try {
-    const p = useProgress.getState()
-    const res = await api<{
-      records: typeof p.records
-      daily: typeof p.daily
-      exams: typeof p.exams
-      favorites: typeof p.favorites
-      learnedChapters?: typeof p.learnedChapters
-      activeSessions?: typeof p.activeSessions
-      syncedAt: number
-    }>('/api/sync', {
-      records: p.records,
-      daily: p.daily,
-      exams: p.exams,
-      favorites: p.favorites,
-      learnedChapters: p.learnedChapters,
-      activeSessions: p.activeSessions,
-    })
+    const res = await api<ReturnType<typeof snapshot> & { syncedAt: number }>(
+      '/api/sync',
+      { ...snapshot(), ownerId: user.id, force: before.pendingReset },
+      keepalive,
+    )
+    if (current !== generation) return
     applying = true
     try {
-      useProgress.setState({
-        records: res.records,
-        daily: res.daily,
-        exams: res.exams,
-        favorites: res.favorites,
-        learnedChapters: res.learnedChapters ?? p.learnedChapters,
-        activeSessions: res.activeSessions ?? p.activeSessions,
-      })
+      // 请求期间有新作答或清空时，等待下一次同步，保留本地新进度。
+      if (useProgress.getState() === before) {
+        const { records, daily, exams, favorites, learnedChapters, activeSessions } = res
+        useProgress.setState({
+          records, daily, exams, favorites, learnedChapters, activeSessions, pendingReset: false,
+        })
+      } else {
+        queued = true
+      }
     } finally {
       applying = false
     }
     useAuth.setState({ syncStatus: 'ok', lastSyncAt: res.syncedAt || Date.now() })
   } catch {
-    useAuth.setState({ syncStatus: 'error' })
-  }
-}
-
-async function push(force = false): Promise<void> {
-  const { user } = useAuth.getState()
-  if (!user) return
-  if (pushing) {
-    dirty = true
-    return
-  }
-  pushing = true
-  useAuth.setState({ syncStatus: 'syncing' })
-  try {
-    const p = useProgress.getState()
-    const res = await api<{ syncedAt: number }>('/api/sync', {
-      records: p.records,
-      daily: p.daily,
-      exams: p.exams,
-      favorites: p.favorites,
-      learnedChapters: p.learnedChapters,
-      activeSessions: p.activeSessions,
-      force,
-    })
-    useAuth.setState({ syncStatus: 'ok', lastSyncAt: res.syncedAt || Date.now() })
-  } catch {
-    useAuth.setState({ syncStatus: 'error' })
+    if (current === generation) useAuth.setState({ syncStatus: 'error' })
   } finally {
-    pushing = false
-    if (dirty) {
-      dirty = false
-      schedulePush()
+    if (current === generation) {
+      syncing = false
+      if (queued) {
+        queued = false
+        cancelTimer()
+        await sync(current, document.visibilityState === 'hidden')
+      }
     }
   }
 }
 
-/** 进度变化后的防抖推送（800ms，快速落云且不刷爆请求） */
 export function schedulePush(): void {
   if (!useAuth.getState().user || applying) return
-  if (timer) clearTimeout(timer)
+  cancelTimer()
   timer = setTimeout(() => {
     timer = null
-    void push()
+    void sync(generation)
   }, 800)
 }
 
-/** 刷新 / 切后台兜底推送（keepalive 确保页面卸载前送达云端） */
 function flushKeepalive(): void {
-  if (OFFLINE_MODE || !useAuth.getState().user || applying) return
-  if (timer) {
-    clearTimeout(timer)
-    timer = null
-  }
-  const p = useProgress.getState()
-  try {
-    void fetch('/api/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      keepalive: true,
-      body: JSON.stringify({
-        records: p.records,
-        daily: p.daily,
-        exams: p.exams,
-        favorites: p.favorites,
-        learnedChapters: p.learnedChapters,
-        activeSessions: p.activeSessions,
-      }),
-    })
-  } catch {
-    /* 忽略卸载阶段异常 */
-  }
+  if (!timer && !useProgress.getState().pendingReset) return
+  cancelTimer()
+  void sync(generation, true)
 }
 
-/** 清空数据后立即强制覆盖云端 */
 export function forcePush(): void {
   if (!useAuth.getState().user) return
-  if (timer) {
-    clearTimeout(timer)
-    timer = null
-  }
-  void push(true)
+  // 在服务端确认前保留标记，网络失败、刷新或重新登录后仍优先覆盖。
+  useProgress.setState({ pendingReset: true })
+  cancelTimer()
+  void sync(generation)
 }
 
-/**
- * 同步桥：挂在 AppShell 中一次性调用。
- * - 进度任何变化（登录状态下）→ 800ms 防抖推送云端
- * - 页面刷新/隐藏时 → keepalive 立刻兜底推送
- */
 export function useSyncBridge(): void {
   React.useEffect(() => {
     void useAuth.getState().init()
